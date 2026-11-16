@@ -3,6 +3,8 @@ import math
 import pico2d as p
 import pixelart as art
 from fieldplay import BASES, HOME, FIELDERS, lerp
+from player_sprites import (PlayerSprites, frame_at, BATTER_TIMES,
+                            PITCHER_TIMES, WINDUP, RELEASE_POINT)
 
 
 def hud(app):
@@ -77,9 +79,17 @@ def field_screen(app,now):
 
 def pitch_screen(app,now):
     art.pitch_field()
-    pose='windup' if app.stage=='gauge' else 'throw' if app.pitch else 'idle'
-    art.player(550,500,3,'away',pose,now)
-    art.player(370,180,7,'home','swing' if now<app.swing_until else 'bat',now)
+    if app.sprites is None:
+        app.sprites=PlayerSprites()
+    pitcher_frame=0
+    if app.pitcher_started is not None:
+        t=now-app.pitcher_started
+        if t<sum(PITCHER_TIMES):pitcher_frame=frame_at(t,PITCHER_TIMES)
+    batter_frame=0
+    if app.swing_started is not None and now<app.swing_until:
+        batter_frame=frame_at(now-app.swing_started,BATTER_TIMES)
+    app.sprites.draw_pitcher(pitcher_frame)
+    app.sprites.draw_batter(batter_frame)
     left,bottom,right,top=455,235,645,445
     for i in range(4):
         x=left+i*(right-left)/3;y=bottom+i*(top-bottom)/3
@@ -90,13 +100,16 @@ def pitch_screen(app,now):
     p.draw_line(mx-22,my,mx+22,my,*art.GOLD)
     p.draw_line(mx,my-22,mx,my+22,*art.GOLD)
     if app.pitch:
-        b=app.pitch;t=max(0,min(1.16,(now-b['start'])/b['duration']))
-        x=550+(b['target'][0]-550)*t
-        if b['kind']==1:x+=65*math.sin(math.pi*min(1,t))
-        y=560+(b['target'][1]-560)*t
-        art.ball(x,y,4+9*t)
-    if now<app.swing_until:
-        art.spark(mx,my,1-(app.swing_until-now)/.28)
+        b=app.pitch
+        flight_time=now-b['start']-WINDUP
+        if flight_time>=0:
+            t=max(0,min(1.16,flight_time/(b['duration']-WINDUP)))
+            x=RELEASE_POINT[0]+(b['target'][0]-RELEASE_POINT[0])*t
+            if b['kind']==1:x+=65*math.sin(math.pi*min(1,t))
+            y=RELEASE_POINT[1]+(b['target'][1]-RELEASE_POINT[1])*t
+            art.ball(x,y,4+9*t)
+    if app.swing_started is not None and .10<=now-app.swing_started<.23:
+        art.spark(mx,my,(now-app.swing_started-.10)/.13)
     if app.stage=='gauge':
         art.panel(400,125,300,32)
         art.rect(537,129,26,24,art.MINT)

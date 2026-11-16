@@ -9,6 +9,7 @@ import pico2d as p
 from baseball import Game, contact, simulate_half
 from fieldplay import FieldPlay
 from audiofx import Effects
+from player_sprites import WINDUP, SWING_CONTACT, BATTER_TIMES
 
 W, H = 1100, 760
 ZONE = (455, 235, 645, 445)
@@ -41,6 +42,10 @@ class App:
         self.feedback = ''
         self.swing_until = 0
         self.effects = Effects(muted)
+        self.sprites = None
+        self.swing_started = None
+        self.pitcher_started = None
+        self.pending_swing = None
 
     def start(self, role):
         self.role = role
@@ -57,6 +62,9 @@ class App:
         self.swing_until = 0
         self.feedback = ''
         self.hit_direction = 0
+        self.swing_started = None
+        self.pitcher_started = None
+        self.pending_swing = None
 
     def player_half(self):
         # Player always controls HOME. Batting bottom or pitching top.
@@ -74,15 +82,16 @@ class App:
             err = 8 + (1 - accuracy) * 100
             target = (max(385, min(715, x + random.uniform(-err, err))),
                       max(175, min(510, y + random.uniform(-err, err))))
-        duration = [1.05, 1.28, 1.57][self.kind]
+        duration = WINDUP + [1.05, 1.28, 1.57][self.kind]
         self.pitch = dict(start=now, duration=duration, target=target, kind=self.kind, swing=False)
+        self.pitcher_started = now
         self.stage = 'flight'
         self.total_pitches += 1
         self.message = '공을 보고 스윙하거나 기다리세요' if self.role == 'batter' else '투구 중'
 
     def finish(self, result, now):
         if result in ('single', 'double', 'homer', 'out'):
-            self.field = FieldPlay(self.game, result, now + .24, self.hit_direction,
+            self.field = FieldPlay(self.game, result, now + .55, self.hit_direction,
                                    manual=self.role == 'batter')
             self.effects.play('hit')
             self.pitch = None
@@ -110,17 +119,25 @@ class App:
         if not ball or ball['swing']:
             return
         ball['swing'] = True
-        error = abs(now - ball['start'] - ball['duration'])
+        contact_at = now + SWING_CONTACT
+        error = abs(contact_at - ball['start'] - ball['duration'])
         distance = math.dist(self.mouse, ball['target'])
         bonus = 1 if self.predict == -1 else (1.25 if (self.predict == 0) == (ball['kind'] == 0) else .8)
-        signed = now - ball['start'] - ball['duration']
+        signed = contact_at - ball['start'] - ball['duration']
         self.hit_direction = max(-1, min(1, signed * 7 + (self.mouse[0]-ball['target'][0])/110))
         self.feedback = 'PERFECT' if error < .045 and distance < 25 else ('EARLY' if signed < 0 else 'LATE')
-        self.swing_until = now + .28
-        self.finish(contact(error, distance, bonus), now)
+        self.swing_started = now
+        self.swing_until = now + sum(BATTER_TIMES)
+        self.pending_swing = (contact_at, contact(error, distance, bonus))
 
     def update(self, now):
         if self.screen != 'game' or now < self.wait_until:
+            return
+        if self.pending_swing:
+            contact_at, result = self.pending_swing
+            if now >= contact_at:
+                self.pending_swing = None
+                self.finish(result, contact_at)
             return
         if self.field:
             self.field.update(now)
@@ -150,6 +167,9 @@ class App:
                     result = contact(error, random.uniform(10, 90 - min(repeated,3)*12))
                 self.recent = (self.recent + [cell])[-8:]
                 self.hit_direction = random.uniform(-.9, .9)
+                if result != 'ball':
+                    self.swing_started = now - SWING_CONTACT
+                    self.swing_until = self.swing_started + sum(BATTER_TIMES)
             self.finish(result, now)
 
     def action(self, now):

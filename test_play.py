@@ -22,8 +22,11 @@ class PlayTest(unittest.TestCase):
         app.game.half=1
         app.action(10)
         app.mouse=app.pitch['target']
-        app.action(10+app.pitch['duration'])
+        arrival=10+app.pitch['duration']
+        app.action(arrival-.10)
         self.assertEqual(app.game.scores,[0,0])
+        self.assertIsNotNone(app.pending_swing)
+        app.update(arrival+.001)
         self.assertIsNotNone(app.field)
         app.update(app.field.started+4)
         self.assertEqual(app.game.scores,[0,1])
