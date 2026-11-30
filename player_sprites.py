@@ -34,13 +34,11 @@ class PlayerSprites:
         except (ImportError,AttributeError):
             pass
 
-    def draw_batter(self, frame):
+    def draw_batter(self, frame, x=410, ground=180, width=360):
         # Extracted cells share one foot baseline at y=18 in 128px cells.
-        width = 360
-        self.batter.clip_draw(frame*CELL,0,CELL,CELL,410,
-                              180+(64-18)*width/CELL,width,width)
+        self.batter.clip_draw(frame*CELL,0,CELL,CELL,x,
+                              ground+(64-18)*width/CELL,width,width)
 
-    def draw_pitcher(self, frame):
-        width = 140
-        self.pitcher.clip_draw(frame*CELL,0,CELL,CELL,550,
-                               500+(64-18)*width/CELL,width,width)
+    def draw_pitcher(self, frame, x=550, ground=500, width=140):
+        self.pitcher.clip_draw(frame*CELL,0,CELL,CELL,x,
+                               ground+(64-18)*width/CELL,width,width)

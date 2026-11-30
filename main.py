@@ -4,12 +4,14 @@ import math
 import os
 import random
 import time
+import ctypes
 from pathlib import Path
 import pico2d as p
 from baseball import Game, contact, simulate_half
 from fieldplay import FieldPlay
 from audiofx import Effects
 from player_sprites import WINDUP, SWING_CONTACT, BATTER_TIMES
+from gameplay import DIFFICULTIES, swing_quality, shift_match_clock
 
 W, H = 1100, 760
 ZONE = (455, 235, 645, 445)
@@ -23,6 +25,7 @@ class App:
         if not font.exists():
             raise RuntimeError('한글 글꼴이 필요합니다. assets/font.ttf에 글꼴을 넣어 주세요.')
         self.fonts = {n: p.load_font(str(font), n) for n in (18, 23, 30, 52)}
+        self.text_widths = {}
         self.running = True
         self.screen = 'menu'
         self.innings = 1
@@ -46,6 +49,20 @@ class App:
         self.swing_started = None
         self.pitcher_started = None
         self.pending_swing = None
+        self.difficulty_index = 0
+        self.overlay_parent = 'menu'
+        self.paused_at = None
+        self.intro_started = None
+        self.match_started = None
+        self.banner_started = 0
+        self.banner_until = 0
+        self.banner_title = ''
+        self.result_started = None
+        self.contact_result = None
+
+    @property
+    def difficulty(self):
+        return DIFFICULTIES[self.difficulty_index]
 
     def start(self, role):
         self.role = role
@@ -65,6 +82,33 @@ class App:
         self.swing_started = None
         self.pitcher_started = None
         self.pending_swing = None
+        self.match_started = None
+        self.intro_started = None
+        self.banner_until = 0
+        self.paused_at = None
+        self.result_started = None
+        self.contact_result = None
+
+    def begin(self, role, now):
+        self.start(role)
+        self.screen = 'intro'
+        self.intro_started = now
+
+    def open_overlay(self, screen, now):
+        self.overlay_parent = self.screen
+        self.paused_at = now
+        self.screen = screen
+
+    def close_overlay(self, now):
+        if self.overlay_parent in ('game', 'intro'):
+            shift_match_clock(self, now - self.paused_at)
+        self.screen = self.overlay_parent
+        self.paused_at = None
+
+    def inning_banner(self, now):
+        self.banner_started = now
+        self.banner_until = now + 1.2
+        self.banner_title = f'{self.game.inning}회 ' + ('초' if self.game.half == 0 else '말')
 
     def player_half(self):
         # Player always controls HOME. Batting bottom or pitching top.
@@ -82,7 +126,7 @@ class App:
             err = 8 + (1 - accuracy) * 100
             target = (max(385, min(715, x + random.uniform(-err, err))),
                       max(175, min(510, y + random.uniform(-err, err))))
-        duration = WINDUP + [1.05, 1.28, 1.57][self.kind]
+        duration = WINDUP + [1.05, 1.28, 1.57][self.kind] * self.difficulty.pitch_speed
         self.pitch = dict(start=now, duration=duration, target=target, kind=self.kind, swing=False)
         self.pitcher_started = now
         self.stage = 'flight'
@@ -111,8 +155,10 @@ class App:
         self.effects.play('score' if '홈런' in msg or '세이프' in msg else 'call')
         if g.over:
             self.screen = 'result'
+            self.result_started = now
         elif before != (g.inning, g.half):
             self.message += '   3아웃, 공수 교대'
+            self.inning_banner(now)
 
     def swing(self, now):
         ball = self.pitch
@@ -128,11 +174,21 @@ class App:
         self.feedback = 'PERFECT' if error < .045 and distance < 25 else ('EARLY' if signed < 0 else 'LATE')
         self.swing_started = now
         self.swing_until = now + sum(BATTER_TIMES)
-        self.pending_swing = (contact_at, contact(error, distance, bonus))
+        result = swing_quality(error, distance, bonus, self.difficulty)
+        self.contact_result = result
+        resolve_at = max(contact_at, ball['start'] + ball['duration'] + .10) if result == 'strike' else contact_at
+        self.pending_swing = (resolve_at, result)
 
     def update(self, now):
+        if self.screen == 'intro':
+            if now - self.intro_started >= 2.2:
+                self.screen = 'game'
+                self.inning_banner(now)
+            return
         if self.screen != 'game' or now < self.wait_until:
             return
+        if self.match_started is None:
+            self.match_started = now
         if self.pending_swing:
             contact_at, result = self.pending_swing
             if now >= contact_at:
@@ -153,6 +209,9 @@ class App:
             self.wait_until = now + 1.6
             if self.game.over:
                 self.screen = 'result'
+                self.result_started = now
+            else:
+                self.inning_banner(now)
             return
         if self.pitch and now >= self.pitch['start'] + self.pitch['duration'] + .2:
             x, y = self.pitch['target']
@@ -162,12 +221,16 @@ class App:
                 cell = (self.kind, int((x-385)//100), int((y-175)//110))
                 repeated = self.recent.count(cell)
                 swing_chance = .78 if inside else .25
+                swung = False
                 if random.random() < swing_chance:
-                    error = abs(random.gauss(.095 - min(repeated, 3)*.016, .065))
+                    swung = True
+                    error = abs(random.gauss((.12 if self.difficulty.guide else .095)
+                                             - min(repeated, 3)*.016, .065))
                     result = contact(error, random.uniform(10, 90 - min(repeated,3)*12))
                 self.recent = (self.recent + [cell])[-8:]
                 self.hit_direction = random.uniform(-.9, .9)
-                if result != 'ball':
+                self.contact_result = result if swung else None
+                if swung:
                     self.swing_started = now - SWING_CONTACT
                     self.swing_until = self.swing_started + sum(BATTER_TIMES)
             self.finish(result, now)
@@ -195,28 +258,42 @@ class App:
             if e.type == p.SDL_QUIT:
                 self.running = False
             elif e.type == p.SDL_MOUSEMOTION:
-                if self.stage != 'gauge':
+                if self.screen == 'game' and self.stage != 'gauge':
                     self.mouse = (e.x, H-e.y)
             elif e.type == p.SDL_MOUSEBUTTONDOWN and e.button == p.SDL_BUTTON_LEFT:
                 if self.screen == 'menu':
                     if 260 <= H-e.y <= 360:
-                        if 160 <= e.x <= 510: self.start('batter')
-                        elif 590 <= e.x <= 940: self.start('pitcher')
-                elif self.role == 'batter' and self.pitch:
+                        if 160 <= e.x <= 510: self.begin('batter', now)
+                        elif 590 <= e.x <= 940: self.begin('pitcher', now)
+                elif self.screen == 'game' and self.role == 'batter' and self.pitch:
                     self.swing(now)
             elif e.type == p.SDL_KEYDOWN:
                 if e.key == p.SDLK_m:
                     self.effects.muted = not self.effects.muted
+                elif self.screen in ('pause', 'help'):
+                    if e.key in (p.SDLK_ESCAPE, p.SDLK_SPACE, p.SDLK_RETURN, p.SDLK_h):
+                        self.close_overlay(now)
+                    elif self.screen == 'pause' and e.key == p.SDLK_q:
+                        self.screen = 'menu'
+                        self.paused_at = None
                 elif e.key == p.SDLK_ESCAPE:
                     if self.screen == 'menu': self.running = False
+                    elif self.screen in ('game', 'intro'): self.open_overlay('pause', now)
                     else: self.screen = 'menu'
+                elif e.key == p.SDLK_h and self.screen in ('menu', 'game'):
+                    self.open_overlay('help', now)
                 elif self.screen == 'menu':
                     if e.key == p.SDLK_LEFT or e.key == p.SDLK_RIGHT:
                         choices = [1, 3, 6, 9]
                         step = -1 if e.key == p.SDLK_LEFT else 1
                         self.innings = choices[(choices.index(self.innings)+step) % 4]
-                    elif e.key in (p.SDLK_b, p.SDLK_RETURN): self.start('batter')
-                    elif e.key == p.SDLK_p: self.start('pitcher')
+                    elif e.key == p.SDLK_d: self.difficulty_index = (self.difficulty_index + 1) % len(DIFFICULTIES)
+                    elif e.key in (p.SDLK_b, p.SDLK_RETURN): self.begin('batter', now)
+                    elif e.key == p.SDLK_p: self.begin('pitcher', now)
+                elif self.screen == 'intro':
+                    if e.key in (p.SDLK_SPACE, p.SDLK_RETURN):
+                        self.screen = 'game'
+                        self.inning_banner(now)
                 elif self.screen == 'result':
                     if e.key == p.SDLK_RETURN: self.start(self.role)
                 elif self.field:
@@ -231,6 +308,16 @@ class App:
 
     def txt(self, x,y,t,size=23,color=(240,245,230)):
         self.fonts[size].draw(x,y,t,color)
+
+    def center(self, x,y,t,size=23,color=(240,245,230)):
+        from sdl2.sdlttf import TTF_SizeUTF8
+        key=(size,t)
+        if key not in self.text_widths:
+            width,height=ctypes.c_int(),ctypes.c_int()
+            TTF_SizeUTF8(self.fonts[size].font,t.encode('utf-8'),
+                         ctypes.byref(width),ctypes.byref(height))
+            self.text_widths[key]=width.value
+        self.txt(x-self.text_widths[key]/2,y,t,size,color)
 
     def draw(self, now):
         from gameview import draw
