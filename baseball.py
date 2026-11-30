@@ -14,6 +14,18 @@ class Game:
     outs: int = 0
     bases: list = field(default_factory=lambda: [False, False, False])
     over: bool = False
+    hits: list = field(default_factory=lambda: [0, 0])
+    home_runs: list = field(default_factory=lambda: [0, 0])
+    strikeouts: list = field(default_factory=lambda: [0, 0])
+    inning_scores: list = field(default_factory=list)
+
+    def __post_init__(self):
+        if not self.inning_scores:
+            self.inning_scores = [[0] * self.innings for _ in range(2)]
+
+    def score(self, runs=1):
+        self.scores[self.half] += runs
+        self.inning_scores[self.half][self.inning - 1] += runs
 
     def reset_count(self):
         self.balls = self.strikes = 0
@@ -41,7 +53,7 @@ class Game:
                 return '볼'
             self.reset_count()
             if all(self.bases):
-                self.scores[self.half] += 1
+                self.score()
             if self.bases[0] and self.bases[1]:
                 self.bases[2] = True
             if self.bases[0]:
@@ -54,6 +66,7 @@ class Game:
         if result == 'strike':
             self.strikes += 1
             if self.strikes == 3:
+                self.strikeouts[self.half] += 1
                 self.out()
                 return '삼진!'
             return '스트라이크'
@@ -61,16 +74,19 @@ class Game:
             self.out()
             return '아웃!'
         steps = {'single': 1, 'double': 2, 'homer': 4}[result]
+        self.hits[self.half] += 1
+        if result == 'homer':
+            self.home_runs[self.half] += 1
         new = [False] * 3
         for i, occupied in enumerate(self.bases):
             if occupied:
                 target = i + steps
                 if target >= 3:
-                    self.scores[self.half] += 1
+                    self.score()
                 else:
                     new[target] = True
         if steps == 4:
-            self.scores[self.half] += 1
+            self.score()
         else:
             new[steps - 1] = True
         self.bases = new

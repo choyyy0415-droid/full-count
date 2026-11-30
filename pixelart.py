@@ -102,12 +102,22 @@ def player(x,y,scale=3,team='home',pose='idle',clock=0,selected=False):
     cap=(199,76,67) if team=='home' else (25,49,81)
     colors={'H':cap,'S':(223,165,110),'K':INK,'J':jersey,'W':(231,228,211)}
     cells=[list(row) for row in SPRITE]
-    phase=int(clock*9)%2
-    if pose=='run' and phase:
-        for row in (13,14,15):cells[row]=list('  WWW   WWW  ' if row<15 else '  KKK   KKK  ')
+    phase=int(clock*11)%4
+    if pose=='run':
+        if phase in (1,3):
+            for row in (13,14,15):cells[row]=list('  WWW   WWW  ' if row<15 else '  KKK   KKK  ')
+        if phase==1:
+            cells[8][1]='S';cells[9][10]='S'
+        elif phase==3:
+            cells[9][1]='S';cells[8][10]='S'
+    if pose=='catch':
+        for row in (7,8):
+            cells[row][10]='S';cells[row][11]='G'
+        colors['G']=(174,113,50)
     if pose in ('windup','throw'):
         for row in (3,4,5):cells[row][1]='S'
         for row in (6,7):cells[row][2]='J'
+        cells[3][0]='S';cells[4][0]='S'
     x=int(x//scale)*scale-6*scale
     y=int(y//scale)*scale
     rect(x+2*scale,y-2*scale,9*scale,2*scale,(28,68,54))

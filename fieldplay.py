@@ -6,11 +6,21 @@ arcade baseball: ordinary hits advance all runners by the awarded base count.
 """
 from copy import deepcopy
 import math
+from dataclasses import dataclass
 
 HOME = (550, 185)
 BASES = [HOME, (735, 350), (550, 515), (365, 350), HOME]
 FIELDERS = [(330, 530), (550, 595), (770, 530), (395, 380),
             (705, 380), (480, 460), (620, 460), (550, 350)]
+DEFENDERS = FIELDERS + [(550, 151)]
+
+
+@dataclass(frozen=True)
+class DefenderView:
+    index: int
+    position: tuple
+    pose: str
+    role: str
 
 
 def lerp(a, b, t):
@@ -45,7 +55,9 @@ class FieldPlay:
         reach = {'out': 130, 'single': 245, 'double': 330, 'homer': 425}[result]
         self.landing = (550 + direction * reach * .85, 185 + reach)
         self.fielder = min(FIELDERS, key=lambda pos: math.dist(pos, self.landing))
-        self.pickup_at = self.FLIGHT + math.dist(self.fielder, self.landing) / 180 + .25
+        self.fielder_index = FIELDERS.index(self.fielder)
+        self.chase_duration = math.dist(self.fielder, self.landing) / 180
+        self.pickup_at = max(self.FLIGHT, .18 + self.chase_duration) + .25
         self.run_started = None
         self.return_started = None
         self.return_progress = 0
@@ -54,6 +66,95 @@ class FieldPlay:
         self.run_duration = 2.0
         self.throw_duration = None
         self.throw_at = None
+
+    def cover_base(self):
+        return min(4, self.lead + 1) if self.manual else (1 if self.result == 'out' else 2)
+
+    @staticmethod
+    def receiving_point(base):
+        x, y = BASES[base]
+        return x + 28, y + 8
+
+    def throw_window(self):
+        """Release and arrival times share the same clock as the runner verdict."""
+        if self.result == 'homer':
+            return None
+        if self.run_started is not None:
+            return (self.run_started + .4, self.throw_at,
+                    self.landing, self.receiving_point(self.lead + 1))
+        release = self.started + (self.DECISION_END if self.manual else self.pickup_at + .25)
+        target = self.receiving_point(self.cover_base())
+        arrival = release + .35 + math.dist(self.landing, target) / 450
+        return release, arrival, self.landing, target
+
+    def defenders(self, now):
+        """Chase, cover, throw and recover without teleporting fielders to bases."""
+        elapsed = self.elapsed(now)
+        bx, by = BASES[self.cover_base()]
+        target = (bx + 18, by + 8)
+        candidates = [i for i in range(len(DEFENDERS)) if i != self.fielder_index]
+        cover = min(candidates, key=lambda i: math.dist(DEFENDERS[i], target))
+        backup_target = (max(100, min(1000, self.landing[0])), min(575, self.landing[1] + 60))
+        backup = min((i for i in candidates if i != cover),
+                     key=lambda i: math.dist(DEFENDERS[i], backup_target))
+        window = self.throw_window()
+        views = []
+        for index, home in enumerate(DEFENDERS):
+            pos, pose, role = home, 'idle', ''
+            if self.result != 'homer':
+                if index == self.fielder_index:
+                    t = (elapsed - .18) / max(.01, self.chase_duration)
+                    pos = lerp(home, self.landing, t)
+                    pose = 'run' if 0 < t < 1 else 'idle'
+                    role = '타구 추적' if elapsed < self.pickup_at else '포구'
+                    if self.pickup_at - .2 <= elapsed <= self.pickup_at + .25:
+                        pose = 'catch'
+                    if window and window[0] - .18 <= now < window[0] + .25:
+                        pose, role = 'throw', '송구'
+                elif index == cover:
+                    duration = math.dist(home, target) / 200
+                    t = (elapsed - .18) / max(.01, duration)
+                    pos = lerp(home, target, t)
+                    pose = 'run' if 0 < t < 1 else 'catch'
+                    role = '베이스 커버'
+                elif index == backup:
+                    t = (elapsed - .4) / max(.01, math.dist(home, backup_target) / 145)
+                    pos = lerp(home, backup_target, t)
+                    pose = 'run' if 0 < t < 1 else 'idle'
+                    role = '백업'
+                if window and now > window[1] + .25:
+                    pos = lerp(pos, home, (now - window[1] - .25) / 1.2)
+                    if now < window[1] + 1.45 and pos != home:
+                        pose = 'run'
+            views.append(DefenderView(index, pos, pose, role))
+        return views
+
+    def ball_position(self, now):
+        """A single ball travels from the hit, to the glove, to the receiving base."""
+        elapsed = self.elapsed(now)
+        if elapsed < self.FLIGHT:
+            t = elapsed / self.FLIGHT
+            x, y = lerp(HOME, self.landing, t)
+            return x, y, math.sin(t * math.pi) * 100
+        if self.result == 'homer':
+            return None
+        if elapsed < self.pickup_at:
+            return *self.landing, 4
+        release, arrival, origin, target = self.throw_window()
+        if now < release:
+            return origin[0] + 11, origin[1], 20
+        t = (now - release) / max(.01, arrival - release)
+        x, y = lerp(origin, target, t)
+        if t < 1:
+            return x, y, 20 + math.sin(max(0, t) * math.pi) * 38
+        receiver = next(view for view in self.defenders(now) if view.role == '베이스 커버')
+        return receiver.position[0] + 10, receiver.position[1], 21
+
+    def extra_base_margin(self):
+        if not self.manual:
+            return None
+        distance = math.dist(self.landing, self.receiving_point(self.lead + 1))
+        return .65 + distance / 225 - self.run_duration
 
     def elapsed(self, now):
         return max(0, now - self.started)
@@ -66,7 +167,7 @@ class FieldPlay:
         if not self.can_advance(now):
             return False
         self.run_started = now
-        distance = math.dist(self.landing, BASES[self.lead + 1])
+        distance = math.dist(self.landing, self.receiving_point(self.lead + 1))
         # Infield relay time makes long outfield hits safer than shallow ones.
         self.throw_duration = .65 + distance / 225
         self.throw_at = now + self.throw_duration
@@ -102,7 +203,9 @@ class FieldPlay:
     def done(self, now):
         self.update(now)
         if self.run_started is None:
-            return self.elapsed(now) >= (self.DECISION_END if self.manual else self.SETTLE + .6)
+            if self.manual:
+                return now >= self.throw_window()[1] + .35
+            return self.elapsed(now) >= self.SETTLE + .6
         if self.race in ('safe', 'out'):
             resolved = min(self.run_started + self.run_duration, self.throw_at)
             return now >= resolved + 1.0
@@ -121,7 +224,7 @@ class FieldPlay:
             game.bases[self.lead - 1] = False
             if self.race == 'safe':
                 if self.lead == 3:
-                    game.scores[game.half] += 1
+                    game.score()
                 else:
                     game.bases[self.lead] = True
                 message += ' 추가 진루 세이프!'

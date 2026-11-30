@@ -98,5 +98,22 @@ class FieldPlayTest(unittest.TestCase):
                 outcomes.append(f.race)
             self.assertEqual(len(set(outcomes)),1)
 
+    def test_throw_release_and_arrival_match_the_ball_path(self):
+        f=FieldPlay(Game(),'double',0,direction=1)
+        self.assertTrue(f.advance(3))
+        release,arrival,origin,target=f.throw_window()
+        self.assertEqual(arrival,f.throw_at)
+        x,y,height=f.ball_position((release+arrival)/2)
+        self.assertAlmostEqual(x,(origin[0]+target[0])/2)
+        self.assertAlmostEqual(y,(origin[1]+target[1])/2)
+        self.assertGreater(height,20)
+        self.assertEqual(len(f.defenders(1)),9)
+
+    def test_home_run_is_not_fielded_after_it_leaves_the_park(self):
+        f=FieldPlay(Game(),'homer',0)
+        self.assertIsNone(f.throw_window())
+        self.assertIsNone(f.ball_position(2))
+        self.assertTrue(all(v.role=='' for v in f.defenders(2)))
+
 
 if __name__=='__main__':unittest.main()

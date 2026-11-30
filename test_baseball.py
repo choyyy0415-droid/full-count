@@ -50,5 +50,15 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(contact(0,120),'strike')
         self.assertEqual(contact(.14,0),'foul')
 
+    def test_inning_scores_and_hits_survive_side_changes(self):
+        g=Game(innings=3,bases=[True]*3,balls=3)
+        g.apply('ball');g.apply('homer')
+        for _ in range(3):g.apply('out')
+        g.apply('double');g.apply('double')
+        self.assertEqual(g.inning_scores,[[5,0,0],[1,0,0]])
+        self.assertEqual(g.hits,[1,2])
+        self.assertEqual(g.home_runs,[1,0])
+        self.assertEqual([sum(row) for row in g.inning_scores],g.scores)
+
 
 if __name__=='__main__':unittest.main()
