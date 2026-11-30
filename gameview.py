@@ -11,7 +11,8 @@ def hud(app):
     art.panel(18,650,1064,92)
     app.txt(40,709,f'AWAY  {g.scores[0]}     HOME  {g.scores[1]}',30)
     app.txt(480,709,f'{g.inning}회 '+('초' if g.half==0 else '말')+f' / {g.innings} 이닝',23)
-    app.txt(40,672,f'B {g.balls}    S {g.strikes}    OUT {g.outs}',23)
+    outs=g.outs+int(app.field is not None and app.field.caught)
+    app.txt(40,672,f'B {g.balls}    S {g.strikes}    OUT {outs}',23)
     app.txt(815,711,'타자 모드' if app.role=='batter' else '투수 모드',23,art.MINT)
     app.txt(480,672,app.difficulty.name + (' / 타격 가이드 ON' if app.difficulty.guide else ' / 직접 타격'),18)
     for i,(x,y) in enumerate([(1005,673),(980,695),(955,673)]):
@@ -45,6 +46,9 @@ def field_screen(app,now):
         art.rect(x-4,y-2,8,3,(23,67,49))
         art.ball(x,y+height,5 if elapsed<f.FLIGHT else 4)
     title={'single':'BASE HIT','double':'DOUBLE','homer':'HOME RUN','out':'GROUND OUT'}[f.result]
+    if f.trajectory == 'fly' and f.result != 'homer' and elapsed<f.FLIGHT:title='FLY BALL'
+    elif f.trajectory == 'line' and f.catch_at is not None:title='LINE DRIVE'
+    if f.caught:title='FLY OUT' if f.trajectory=='fly' else 'LINE OUT'
     art.panel(28,552,260,64)
     app.txt(47,577,title,30,art.GOLD)
     art.panel(28,432,260,95)
@@ -66,6 +70,11 @@ def field_screen(app,now):
         msg={'safe':'SAFE! 추가 진루 성공','out':'OUT! 송구가 먼저 도착했습니다',
              'returned':'귀루 완료!','returning':'주자가 돌아가는 중입니다'}[f.race]
     elif f.result=='homer':msg='HOME RUN! 모든 주자가 홈으로 들어옵니다'
+    if f.caught:
+        msg='뜬공 아웃! 바운드 전에 잡았습니다' if f.trajectory=='fly' else '직선타 아웃! 바운드 전에 잡았습니다'
+        help_text='타자 아웃 / 기존 주자는 베이스 유지 / ESC 일시정지'
+    elif f.catch_at is not None:
+        msg='공중 타구! 바운드 전에 잡히면 아웃입니다'
     if f.run_started is not None:
         art.panel(820,492,245,120)
         for y,label,value,color in ((571,'주자',f.progress(now),art.MINT),

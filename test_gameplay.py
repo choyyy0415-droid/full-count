@@ -58,6 +58,22 @@ class FinalFlowTest(unittest.TestCase):
         a.update(46.7)
         self.assertEqual(a.game.bases,[False,False,True])
 
+    def test_air_catch_clock_also_freezes_during_pause(self):
+        a=App(muted=True);a.start('batter');a.game.half=1
+        a.hit_trajectory='fly';a.finish('double',10)
+        catch=a.field.catch_at
+        self.assertIsNotNone(catch)
+        a.open_overlay('pause',catch-.05);a.update(catch+9)
+        self.assertFalse(a.field.caught)
+        a.close_overlay(catch+10)
+        self.assertAlmostEqual(a.field.catch_at,catch+10.05)
+        a.update(catch+10.06)
+        self.assertTrue(a.field.caught)
+        a.update(catch+11)
+        self.assertIsNone(a.field)
+        self.assertEqual(a.game.outs,1)
+        self.assertEqual(a.game.hits,[0,0])
+
     def test_intro_and_help_keep_the_game_from_starting_behind_overlay(self):
         a=App(muted=True);a.begin('pitcher',10)
         a.open_overlay('help',11);a.update(50);a.close_overlay(51)

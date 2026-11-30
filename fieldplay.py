@@ -38,11 +38,21 @@ class FieldPlay:
     FLIGHT = 1.25
     SETTLE = 2.8
     DECISION_END = 5.8
+    REACTION = .18
+    FIELDER_SPEED = 180
+    LINE_AIR_TIME = .52
 
-    def __init__(self, game, result, now, direction=0, manual=True):
+    def __init__(self, game, result, now, direction=0, manual=True, trajectory='ground'):
         if result not in ('single', 'double', 'homer', 'out'):
             raise ValueError('Only fair batted balls have field sequences')
         self.result = result
+        self.trajectory = 'fly' if result == 'homer' else trajectory
+        if self.trajectory not in ('ground', 'line', 'fly'):
+            raise ValueError('Unknown batted-ball trajectory')
+        self.caught = False
+        self.catch_at = None
+        self.catch_point = None
+        self.outs_before = game.outs
         self.started = now
         self.steps = {'single': 1, 'double': 2, 'homer': 4, 'out': 0}[result]
         self.original = list(game.bases)
@@ -56,8 +66,9 @@ class FieldPlay:
         self.landing = (550 + direction * reach * .85, 185 + reach)
         self.fielder = min(FIELDERS, key=lambda pos: math.dist(pos, self.landing))
         self.fielder_index = FIELDERS.index(self.fielder)
-        self.chase_duration = math.dist(self.fielder, self.landing) / 180
-        self.pickup_at = max(self.FLIGHT, .18 + self.chase_duration) + .25
+        self.chase_duration = math.dist(self.fielder, self.landing) / self.FIELDER_SPEED
+        self.pickup_at = max(self.FLIGHT, self.REACTION + self.chase_duration) + .25
+        self._plan_air_catch()
         self.run_started = None
         self.return_started = None
         self.return_progress = 0
@@ -66,6 +77,35 @@ class FieldPlay:
         self.run_duration = 2.0
         self.throw_duration = None
         self.throw_at = None
+
+    def flight_height(self, elapsed):
+        t = max(0, min(1, elapsed / self.FLIGHT))
+        if self.trajectory == 'fly':
+            return math.sin(t * math.pi) * 100
+        if self.trajectory == 'line' and elapsed < self.LINE_AIR_TIME:
+            return 24 * max(0, 1 - elapsed / self.LINE_AIR_TIME) ** .25
+        return abs(math.sin(t * math.pi * 3)) * 9 * (1 - t)
+
+    def _plan_air_catch(self):
+        """Find an airborne interception on a fixed clock, not the render FPS."""
+        if self.result == 'homer' or self.trajectory == 'ground':
+            return
+        air_end = self.FLIGHT if self.trajectory == 'fly' else self.LINE_AIR_TIME
+        for tick in range(math.ceil(self.REACTION * 120), math.ceil(air_end * 120)):
+            elapsed = tick / 120
+            if not 14 <= self.flight_height(elapsed) <= 32:
+                continue
+            point = lerp(HOME, self.landing, elapsed / self.FLIGHT)
+            index = min(range(len(FIELDERS)), key=lambda i: math.dist(FIELDERS[i], point))
+            distance = math.dist(FIELDERS[index], point)
+            if distance <= self.FIELDER_SPEED * (elapsed - self.REACTION):
+                self.fielder_index = index
+                self.fielder = FIELDERS[index]
+                self.catch_at = self.started + elapsed
+                self.catch_point = point
+                self.chase_duration = distance / self.FIELDER_SPEED
+                self.pickup_at = elapsed
+                return
 
     def cover_base(self):
         return min(4, self.lead + 1) if self.manual else (1 if self.result == 'out' else 2)
@@ -77,7 +117,7 @@ class FieldPlay:
 
     def throw_window(self):
         """Release and arrival times share the same clock as the runner verdict."""
-        if self.result == 'homer':
+        if self.result == 'homer' or self.catch_at is not None:
             return None
         if self.run_started is not None:
             return (self.run_started + .4, self.throw_at,
@@ -104,20 +144,20 @@ class FieldPlay:
             if self.result != 'homer':
                 if index == self.fielder_index:
                     t = (elapsed - .18) / max(.01, self.chase_duration)
-                    pos = lerp(home, self.landing, t)
+                    pos = lerp(home, self.catch_point or self.landing, t)
                     pose = 'run' if 0 < t < 1 else 'idle'
                     role = '타구 추적' if elapsed < self.pickup_at else '포구'
                     if self.pickup_at - .2 <= elapsed <= self.pickup_at + .25:
                         pose = 'catch'
                     if window and window[0] - .18 <= now < window[0] + .25:
                         pose, role = 'throw', '송구'
-                elif index == cover:
+                elif index == cover and self.catch_at is None:
                     duration = math.dist(home, target) / 200
                     t = (elapsed - .18) / max(.01, duration)
                     pos = lerp(home, target, t)
                     pose = 'run' if 0 < t < 1 else 'catch'
                     role = '베이스 커버'
-                elif index == backup:
+                elif index == backup and self.catch_at is None:
                     t = (elapsed - .4) / max(.01, math.dist(home, backup_target) / 145)
                     pos = lerp(home, backup_target, t)
                     pose = 'run' if 0 < t < 1 else 'idle'
@@ -132,10 +172,12 @@ class FieldPlay:
     def ball_position(self, now):
         """A single ball travels from the hit, to the glove, to the receiving base."""
         elapsed = self.elapsed(now)
+        if self.catch_at is not None and now >= self.catch_at:
+            return self.catch_point[0] + 11, self.catch_point[1], 22
         if elapsed < self.FLIGHT:
             t = elapsed / self.FLIGHT
             x, y = lerp(HOME, self.landing, t)
-            return x, y, math.sin(t * math.pi) * 100
+            return x, y, self.flight_height(elapsed)
         if self.result == 'homer':
             return None
         if elapsed < self.pickup_at:
@@ -160,6 +202,7 @@ class FieldPlay:
         return max(0, now - self.started)
 
     def can_advance(self, now):
+        self.update(now)
         return (self.manual and self.SETTLE <= self.elapsed(now) < self.DECISION_END
                 and self.run_started is None)
 
@@ -192,6 +235,13 @@ class FieldPlay:
         return max(0, min(1, (end - self.run_started) / self.run_duration))
 
     def update(self, now):
+        if self.catch_at is not None and now >= self.catch_at and not self.caught:
+            self.caught = True
+            self.result = 'out'
+            self.steps = 0
+            self.manual = False
+            self.lead = None
+            self.preview_bases = [False] * 3 if self.outs_before == 2 else list(self.original)
         if self.race == 'running':
             runner_arrival = self.run_started + self.run_duration
             # Compare scheduled arrivals, not frame sampling order.
@@ -202,6 +252,8 @@ class FieldPlay:
 
     def done(self, now):
         self.update(now)
+        if self.catch_at is not None:
+            return self.caught and now >= self.catch_at + .9
         if self.run_started is None:
             if self.manual:
                 return now >= self.throw_window()[1] + .35
@@ -218,8 +270,12 @@ class FieldPlay:
             raise RuntimeError('A field play may only be committed once')
         if self.run_started is not None and self.race not in ('safe', 'out', 'returned'):
             raise RuntimeError('The runner race is not finished')
+        if self.catch_at is not None and not self.caught:
+            raise RuntimeError('The airborne catch is not finished')
         self.committed = True
         message = game.apply(self.result)
+        if self.caught:
+            return '뜬공 아웃!' if self.trajectory == 'fly' else '직선타 아웃!'
         if self.race in ('safe', 'out'):
             game.bases[self.lead - 1] = False
             if self.race == 'safe':
@@ -238,12 +294,16 @@ class FieldPlay:
     def runners(self, now):
         t = min(1, self.elapsed(now) / self.SETTLE)
         origins = [0] + [i+1 for i, present in enumerate(self.original) if present]
+        if self.caught:
+            return [(BASES[i],False) for i in origins if i > 0]
         runners = []
         for origin in origins:
             destination = min(4, origin + self.steps)
             if self.result == 'out':
                 destination = 1 if origin == 0 else origin
             progress = origin + (destination-origin) * t
+            if self.catch_at is not None and origin > 0:
+                progress = origin
             if self.result != 'out' and destination == 4 and t >= 1:
                 continue
             if self.result == 'out' and origin == 0 and t >= 1:

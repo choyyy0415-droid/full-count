@@ -37,7 +37,7 @@ def shift_match_clock(app, delta):
         at, result = app.pending_swing
         app.pending_swing = (at + delta, result)
     if app.field:
-        for name in ('started', 'run_started', 'return_started', 'throw_at'):
+        for name in ('started', 'run_started', 'return_started', 'throw_at', 'catch_at'):
             value = getattr(app.field, name, None)
             if value is not None:
                 setattr(app.field, name, value + delta)

@@ -59,6 +59,7 @@ class App:
         self.banner_title = ''
         self.result_started = None
         self.contact_result = None
+        self.hit_trajectory = None
 
     @property
     def difficulty(self):
@@ -88,6 +89,7 @@ class App:
         self.paused_at = None
         self.result_started = None
         self.contact_result = None
+        self.hit_trajectory = None
 
     def begin(self, role, now):
         self.start(role)
@@ -115,6 +117,7 @@ class App:
         return 1 if self.role == 'batter' else 0
 
     def pitch_start(self, now, accuracy=1.0):
+        self.hit_trajectory = None
         if self.role == 'batter':
             self.kind = random.choices(range(3), [5, 3, 2] if self.game.strikes < 2 else [3, 4, 3])[0]
             if random.random() < .68:
@@ -136,7 +139,8 @@ class App:
     def finish(self, result, now):
         if result in ('single', 'double', 'homer', 'out'):
             self.field = FieldPlay(self.game, result, now + .55, self.hit_direction,
-                                   manual=self.role == 'batter')
+                                   manual=self.role == 'batter',
+                                   trajectory=self.hit_trajectory or ('line' if result=='double' else 'ground'))
             self.effects.play('hit')
             self.pitch = None
             self.stage = 'field'
@@ -175,6 +179,8 @@ class App:
         self.swing_started = now
         self.swing_until = now + sum(BATTER_TIMES)
         result = swing_quality(error, distance, bonus, self.difficulty)
+        under_ball = self.mouse[1] < ball['target'][1] - 12
+        self.hit_trajectory = 'fly' if under_ball else ('line' if result == 'double' else 'ground')
         self.contact_result = result
         resolve_at = max(contact_at, ball['start'] + ball['duration'] + .10) if result == 'strike' else contact_at
         self.pending_swing = (resolve_at, result)
@@ -230,6 +236,8 @@ class App:
                 self.recent = (self.recent + [cell])[-8:]
                 self.hit_direction = random.uniform(-.9, .9)
                 self.contact_result = result if swung else None
+                self.hit_trajectory = ('fly' if random.random() < .25 else
+                                       ('line' if result == 'double' else 'ground')) if swung else None
                 if swung:
                     self.swing_started = now - SWING_CONTACT
                     self.swing_until = self.swing_started + sum(BATTER_TIMES)

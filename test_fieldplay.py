@@ -115,5 +115,61 @@ class FieldPlayTest(unittest.TestCase):
         self.assertIsNone(f.ball_position(2))
         self.assertTrue(all(v.role=='' for v in f.defenders(2)))
 
+    def test_airborne_catch_turns_apparent_hit_into_one_out(self):
+        g=Game(bases=[True,True,True],strikes=2)
+        f=FieldPlay(g,'double',10,trajectory='fly')
+        self.assertIsNotNone(f.catch_at)
+        f.update(f.catch_at-.001)
+        self.assertFalse(f.caught)
+        self.assertEqual(g.outs,0)
+        with self.assertRaises(RuntimeError):f.commit(g)
+        f.update(f.catch_at+.001)
+        self.assertTrue(f.caught)
+        self.assertEqual(f.result,'out')
+        self.assertIsNone(f.throw_window())
+        self.assertFalse(f.advance(f.started+3))
+        self.assertEqual(len(f.runners(f.catch_at+.1)),3)
+        self.assertEqual(f.commit(g),'뜬공 아웃!')
+        self.assertEqual((g.outs,g.strikes),(1,0))
+        self.assertEqual(g.bases,[True,True,True])
+        self.assertEqual(g.scores,[0,0])
+        self.assertEqual(g.hits,[0,0])
+        with self.assertRaises(RuntimeError):f.commit(g)
+
+    def test_ground_pickup_is_not_an_air_out(self):
+        g=Game()
+        f=FieldPlay(g,'single',0,trajectory='ground')
+        f.update(3)
+        self.assertIsNone(f.catch_at)
+        self.assertFalse(f.caught)
+        self.assertTrue(f.can_advance(3))
+        f.commit(g)
+        self.assertEqual(g.bases,[True,False,False])
+        self.assertEqual((g.outs,g.hits),(0,[1,0]))
+
+    def test_liner_must_be_reachable_before_the_first_bounce(self):
+        caught=FieldPlay(Game(),'double',0,direction=0,trajectory='line')
+        escaped=FieldPlay(Game(),'double',0,direction=1,trajectory='line')
+        self.assertIsNotNone(caught.catch_at)
+        self.assertLess(caught.catch_at,caught.LINE_AIR_TIME)
+        caught.update(2)
+        self.assertTrue(caught.caught)
+        self.assertIsNone(escaped.catch_at)
+        escaped.update(3)
+        self.assertFalse(escaped.caught)
+        self.assertTrue(escaped.can_advance(3))
+
+    def test_caught_fly_can_end_the_game_without_runs_or_a_hit(self):
+        for dt in (.016,.3,3):
+            g=Game(half=1,outs=2,bases=[True]*3)
+            f=FieldPlay(g,'double',0,direction=1,trajectory='fly')
+            now=0
+            while not f.done(now):now+=dt
+            f.commit(g)
+            self.assertTrue(g.over)
+            self.assertEqual(g.scores,[0,0])
+            self.assertEqual(g.hits,[0,0])
+            self.assertEqual(g.bases,[False]*3)
+
 
 if __name__=='__main__':unittest.main()
