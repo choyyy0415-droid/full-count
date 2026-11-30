@@ -7,11 +7,12 @@ arcade baseball: ordinary hits advance all runners by the awarded base count.
 from copy import deepcopy
 import math
 from dataclasses import dataclass
-from stadium import HOME, home_run_target, fence_distance, inside_field
+from stadium import (HOME, BASES, MOUND, infield_point, home_run_target,
+                     fence_distance, inside_field)
 
-BASES = [HOME, (735, 350), (550, 515), (365, 350), HOME]
-FIELDERS = [(330, 515), (550, 550), (770, 515), (395, 380),
-            (705, 380), (480, 460), (620, 460), (550, 350)]
+FIELDERS = ([(330, 515), (550, 550), (770, 515)] +
+            [infield_point(pos) for pos in ((395,380),(705,380),(480,460),(620,460))] +
+            [MOUND])
 DEFENDERS = FIELDERS + [(550, 151)]
 
 

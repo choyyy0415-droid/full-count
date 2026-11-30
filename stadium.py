@@ -3,6 +3,18 @@ import math
 
 HOME = (550, 185)
 FENCE_RX, FENCE_RY = 480, 405
+INFIELD_SCALE = .82
+
+
+def infield_point(point):
+    """Keep home plate fixed while bringing the diamond toward the batter."""
+    return (HOME[0]+(point[0]-HOME[0])*INFIELD_SCALE,
+            HOME[1]+(point[1]-HOME[1])*INFIELD_SCALE)
+
+
+BASES = [HOME, infield_point((735,350)), infield_point((550,515)),
+         infield_point((365,350)), HOME]
+MOUND = infield_point((550,350))
 
 
 def arc(scale=1, steps=48):

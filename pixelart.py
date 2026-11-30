@@ -1,7 +1,7 @@
 """Editable, code-drawn pixel art. No external images or fonts are bundled."""
 import math
 import pico2d as p
-from stadium import HOME, arc
+from stadium import HOME, BASES, MOUND, arc, infield_point
 
 INK = (13, 25, 39)
 CREAM = (246, 231, 190)
@@ -84,13 +84,15 @@ def overhead():
         rect(x-3,y-13,6,72,GOLD)
         for dy in range(5,58,10):rect(x-9,y+dy,18,2,GOLD)
         p.draw_line(*HOME,int(x),int(y),*CREAM)
-    polygon([(550,155),(765,350),(550,545),(335,350)],(184,137,86))
-    polygon([(550,247),(665,350),(550,453),(435,350)],(53,126,83))
-    for a,b in zip([(550,185),(735,350),(550,515),(365,350)],[(735,350),(550,515),(365,350),(550,185)]):
-        p.draw_line(*a,*b,220,198,155)
-    for x,y in [(550,185),(735,350),(550,515),(365,350)]:
+    polygon([infield_point(pos) for pos in [(550,155),(765,350),(550,545),(335,350)]],(184,137,86))
+    polygon([infield_point(pos) for pos in [(550,247),(665,350),(550,453),(435,350)]],(53,126,83))
+    for a,b in zip(BASES,BASES[1:]):
+        p.draw_line(int(a[0]),int(a[1]),int(b[0]),int(b[1]),220,198,155)
+    for x,y in BASES[:4]:
         polygon([(x,y-9),(x+10,y),(x,y+9),(x-10,y)],CREAM)
-    rect(537,345,26,5,CREAM)
+    x,y=MOUND
+    polygon([(x-24,y),(x,y+15),(x+24,y),(x,y-15)],(184,137,86))
+    rect(x-11,y-2,22,5,CREAM)
 
 
 SPRITE = [
