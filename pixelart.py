@@ -1,6 +1,7 @@
 """Editable, code-drawn pixel art. No external images or fonts are bundled."""
 import math
 import pico2d as p
+from stadium import HOME, arc
 
 INK = (13, 25, 39)
 CREAM = (246, 231, 190)
@@ -61,13 +62,30 @@ def pitch_field():
 
 def overhead():
     stands()
-    for row,y in enumerate(range(110,610,28)):
-        for col,x in enumerate(range(45,1060,56)):
-            rect(x,y,55,27,(45,122,83) if (row+col)%2 else (39,112,76))
+    # Bowl, warning track and mowing bands share the same curved boundary.
+    polygon([HOME]+arc(1.23),(50,64,76))
+    for row in range(5):
+        for i,(x,y) in enumerate(arc(1.04+row*.038,56)):
+            if y<640:
+                rect(x-5,y,10,7,(84,102,114))
+                if (i+row)%3:
+                    rect(x-2,y+2,4,4,[(213,159,92),(116,173,181),(197,114,104)][(i+row)%3])
+    polygon([(550,130)]+arc(1.035),(34,91,66))
+    polygon([HOME]+arc(),(177,129,82))
+    for band in range(12,0,-1):
+        polygon([HOME]+arc(.94*band/12),
+                (45,122,83) if band%2 else (39,112,76))
+    fence=arc()
+    polygon(fence+[(x,y-13) for x,y in reversed(fence)],(24,65,66))
+    for a,b in zip(fence,fence[1:]):
+        p.draw_line(int(a[0]),int(a[1]),int(b[0]),int(b[1]),*GOLD)
+    for x,y in fence[::4]:rect(x-2,y-12,3,12,(65,115,108))
+    for x,y in (fence[0],fence[-1]):
+        rect(x-3,y-13,6,72,GOLD)
+        for dy in range(5,58,10):rect(x-9,y+dy,18,2,GOLD)
+        p.draw_line(*HOME,int(x),int(y),*CREAM)
     polygon([(550,155),(765,350),(550,545),(335,350)],(184,137,86))
     polygon([(550,247),(665,350),(550,453),(435,350)],(53,126,83))
-    p.draw_line(550,185,155,545,*CREAM)
-    p.draw_line(550,185,945,545,*CREAM)
     for a,b in zip([(550,185),(735,350),(550,515),(365,350)],[(735,350),(550,515),(365,350),(550,185)]):
         p.draw_line(*a,*b,220,198,155)
     for x,y in [(550,185),(735,350),(550,515),(365,350)]:

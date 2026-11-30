@@ -1,6 +1,7 @@
 import unittest
 from baseball import Game
 from fieldplay import FieldPlay
+from stadium import fence_distance
 
 
 class FieldPlayTest(unittest.TestCase):
@@ -112,8 +113,30 @@ class FieldPlayTest(unittest.TestCase):
     def test_home_run_is_not_fielded_after_it_leaves_the_park(self):
         f=FieldPlay(Game(),'homer',0)
         self.assertIsNone(f.throw_window())
-        self.assertIsNone(f.ball_position(2))
+        self.assertIsNotNone(f.ball_position(2))
         self.assertTrue(all(v.role=='' for v in f.defenders(2)))
+
+    def test_homer_crosses_the_actual_wall_and_lands_in_the_stands(self):
+        for direction in (-1,-.5,0,.5,1):
+            f=FieldPlay(Game(),'homer',10,direction=direction)
+            self.assertFalse(f.over_fence(11))
+            self.assertTrue(f.over_fence(12.32))
+            x,y,z=f.ball_position(12.4)
+            self.assertAlmostEqual(fence_distance((x,y)),1.04)
+            self.assertAlmostEqual(z,0)
+            self.assertLess(y+z+6,650)
+            self.assertIsNone(f.catch_at)
+            self.assertTrue(f.done(13.4))
+
+    def test_hits_and_backup_fielders_stay_inside_the_new_fence(self):
+        for result in ('single','double'):
+            for direction in (-1,0,1):
+                f=FieldPlay(Game(),result,0,direction=direction)
+                self.assertLess(fence_distance(f.landing),1)
+                for now in (.5,1.5,3,5):
+                    for view in f.defenders(now):
+                        if view.role:
+                            self.assertLess(fence_distance(view.position),1)
 
     def test_airborne_catch_turns_apparent_hit_into_one_out(self):
         g=Game(bases=[True,True,True],strikes=2)

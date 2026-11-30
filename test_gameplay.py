@@ -111,7 +111,8 @@ class FinalFlowTest(unittest.TestCase):
 
     def test_home_run_ball_never_returns_to_a_fielders_glove(self):
         f=FieldPlay(Game(),'homer',0)
-        self.assertIsNone(f.ball_position(2))
+        self.assertIsNotNone(f.ball_position(2))
+        self.assertTrue(f.over_fence(2.4))
         self.assertTrue(all(v.role=='' for v in f.defenders(2)))
 
     def test_line_score_includes_walks_homers_and_extra_base_runs(self):

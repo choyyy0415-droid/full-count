@@ -7,10 +7,10 @@ arcade baseball: ordinary hits advance all runners by the awarded base count.
 from copy import deepcopy
 import math
 from dataclasses import dataclass
+from stadium import HOME, home_run_target, fence_distance, inside_field
 
-HOME = (550, 185)
 BASES = [HOME, (735, 350), (550, 515), (365, 350), HOME]
-FIELDERS = [(330, 530), (550, 595), (770, 530), (395, 380),
+FIELDERS = [(330, 515), (550, 550), (770, 515), (395, 380),
             (705, 380), (480, 460), (620, 460), (550, 350)]
 DEFENDERS = FIELDERS + [(550, 151)]
 
@@ -41,6 +41,7 @@ class FieldPlay:
     REACTION = .18
     FIELDER_SPEED = 180
     LINE_AIR_TIME = .52
+    HOMER_FLIGHT = 2.4
 
     def __init__(self, game, result, now, direction=0, manual=True, trajectory='ground'):
         if result not in ('single', 'double', 'homer', 'out'):
@@ -64,6 +65,10 @@ class FieldPlay:
         direction = max(-1, min(1, direction))
         reach = {'out': 130, 'single': 245, 'double': 330, 'homer': 425}[result]
         self.landing = (550 + direction * reach * .85, 185 + reach)
+        if result == 'homer':
+            self.landing = home_run_target(direction)
+        else:
+            self.landing = inside_field(self.landing)
         self.fielder = min(FIELDERS, key=lambda pos: math.dist(pos, self.landing))
         self.fielder_index = FIELDERS.index(self.fielder)
         self.chase_duration = math.dist(self.fielder, self.landing) / self.FIELDER_SPEED
@@ -134,7 +139,7 @@ class FieldPlay:
         target = (bx + 18, by + 8)
         candidates = [i for i in range(len(DEFENDERS)) if i != self.fielder_index]
         cover = min(candidates, key=lambda i: math.dist(DEFENDERS[i], target))
-        backup_target = (max(100, min(1000, self.landing[0])), min(575, self.landing[1] + 60))
+        backup_target = inside_field((self.landing[0],self.landing[1]+60),.87)
         backup = min((i for i in candidates if i != cover),
                      key=lambda i: math.dist(DEFENDERS[i], backup_target))
         window = self.throw_window()
@@ -172,14 +177,18 @@ class FieldPlay:
     def ball_position(self, now):
         """A single ball travels from the hit, to the glove, to the receiving base."""
         elapsed = self.elapsed(now)
+        if self.result == 'homer':
+            x,y = lerp(HOME,self.landing,elapsed/self.HOMER_FLIGHT)
+            t = min(1,elapsed/self.HOMER_FLIGHT)
+            # Keep the high ball visible below the scoreboard in this camera.
+            height = min(105*math.sin(math.pi*t),max(0,638-y))
+            return x,y,height
         if self.catch_at is not None and now >= self.catch_at:
             return self.catch_point[0] + 11, self.catch_point[1], 22
         if elapsed < self.FLIGHT:
             t = elapsed / self.FLIGHT
             x, y = lerp(HOME, self.landing, t)
             return x, y, self.flight_height(elapsed)
-        if self.result == 'homer':
-            return None
         if elapsed < self.pickup_at:
             return *self.landing, 4
         release, arrival, origin, target = self.throw_window()
@@ -191,6 +200,10 @@ class FieldPlay:
             return x, y, 20 + math.sin(max(0, t) * math.pi) * 38
         receiver = next(view for view in self.defenders(now) if view.role == '베이스 커버')
         return receiver.position[0] + 10, receiver.position[1], 21
+
+    def over_fence(self, now):
+        return (self.result == 'homer' and
+                fence_distance(self.ball_position(now)[:2]) >= 1)
 
     def extra_base_margin(self):
         if not self.manual:
