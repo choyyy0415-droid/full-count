@@ -13,6 +13,16 @@ https://youtu.be/zJ5bQmK450Y
 
 영상은 현재 게임의 입력·업데이트·그리기를 사용해 자동 입력으로 촬영했습니다. 타격 결과나 주루 판정 규칙을 바꾸지 않았습니다. 최종 제출 영상은 PPT 설명 15초와 플레이 75초를 합친 90초 분량이며, 발표 음성을 포함합니다. 최종 영상은 유튜브에 업로드한 뒤 링크로 제출합니다.
 
+## 3차 발표 자료
+
+- [발표 PPT](docs/presentation3/FullCount_3rd.pptx): 게임 소개와 Git 개발 통계, 총 2장
+- [90초 녹음용 편집본](docs/presentation3/FullCount_3rd_90s_Edit.mp4): 소개 15초, 통계 15초, 플레이 60초. 게임 효과음 포함, 발표 음성 합치기 전 버전
+- [60초 플레이 영상](docs/presentation3/FullCount_Play_60s.mp4): 추가 진루, 귀루, 홈런, 뜬공 아웃과 3:0 경기 종료
+- [읽기용 대본](docs/presentation3/FullCount_3rd_읽기용.txt), [녹음 시간표](docs/presentation3/FullCount_3rd_시간표.txt)
+- [Git 통계 HTML](git-audit-report.html): 교수님 원본 [audit.py](audit.py)로 생성
+
+통계는 2026-12-01 보고서 생성 시점의 `e52988c` 기준으로 첫 커밋 11월 2일, 관찰 기간 30일, 총 13커밋입니다. 발표 자료 업로드 후속 커밋은 이 스냅샷에 포함하지 않습니다. 상세 내용과 음성 합성 전 상태는 [3차 자료 안내](docs/presentation3/README.md)에 기록했습니다.
+
 ## 실행
 
 Windows, Python 3 환경에서 다음을 실행합니다.
