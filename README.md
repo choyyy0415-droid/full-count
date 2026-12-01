@@ -21,7 +21,7 @@ https://youtu.be/zJ5bQmK450Y
 - [읽기용 대본](docs/presentation3/FullCount_3rd_읽기용.txt), [녹음 시간표](docs/presentation3/FullCount_3rd_시간표.txt)
 - [Git 통계 HTML](git-audit-report.html): 교수님 원본 [audit.py](audit.py)로 생성
 
-통계는 2026-12-01 보고서 생성 시점의 `e52988c` 기준으로 첫 커밋 11월 2일, 관찰 기간 30일, 총 13커밋입니다. 발표 자료 업로드 후속 커밋은 이 스냅샷에 포함하지 않습니다. 상세 내용과 음성 합성 전 상태는 [3차 자료 안내](docs/presentation3/README.md)에 기록했습니다.
+통계는 2026-12-01 보고서 생성 시점의 `108cfee` 기준으로 첫 커밋 11월 2일, 관찰 기간 30일, 총 14커밋입니다. 발표 자료 업로드 후속 커밋은 이 스냅샷에 포함하지 않습니다. 상세 내용과 음성 합성 전 상태는 [3차 자료 안내](docs/presentation3/README.md)에 기록했습니다.
 
 ## 실행
 
