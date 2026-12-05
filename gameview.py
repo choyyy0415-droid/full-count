@@ -73,15 +73,6 @@ def field_screen(app,now):
         art.rect(x-4,y-2,8,3,(23,67,49))
         if f.result=='homer':art.rect(x-9,y+height-9,18,18,art.INK)
         art.ball(x,y+height,7 if f.result=='homer' else (5 if elapsed<f.FLIGHT else 4))
-    legs=f.throw_legs()
-    if len(legs)==2 and legs[0].release<=now<legs[-1].arrival:
-        relay=f.defenders(now)[legs[0].receiver]
-        x,y=relay.position
-        label=('유격수' if relay.index==5 else '2루수')+' 중계'
-        art.rect(x-52,y+48,104,25,art.INK)
-        app.center(x,y+61,label,18,art.MINT)
-        phase='외야 → 내야 중계수' if now<legs[1].release else '중계수 → '+('홈' if f.cover_base()==4 else f'{f.cover_base()}루')
-        app.txt(30,330,phase,18,art.MINT)
     title={'single':'BASE HIT','double':'DOUBLE','homer':'HOME RUN','out':'GROUND OUT'}[f.result]
     if f.trajectory == 'fly' and f.result != 'homer' and elapsed<f.FLIGHT:title='FLY BALL'
     elif f.trajectory == 'line' and f.catch_at is not None:title='LINE DRIVE'
@@ -90,45 +81,23 @@ def field_screen(app,now):
         title='HOME RUN!' if f.over_fence(now) else 'DEEP FLY...'
         art.panel(365,104,370,60)
         app.center(550,133,title,30,art.GOLD)
-        if f.over_fence(now):
-            art.panel(810,310,260,80)
-            app.center(940,359,'담장을 넘겼습니다!',23,art.GOLD)
-            app.center(940,330,'관중석 착지' if elapsed>=f.HOMER_FLIGHT else '담장 밖으로!',18)
     else:
         art.rect(25,352,220,69,art.INK)
         art.rect(25,352,3,69,art.GOLD)
         app.txt(42,395,title,23,art.GOLD)
         app.txt(42,368,app.feedback if app.role=='batter' else 'BALL IN PLAY',18,(163,187,198))
-    msg='공과 수비수의 움직임을 확인하세요'
-    help_text='자동 주루 진행 중 / ESC 일시정지 / H 조작법'
+    msg=''
+    help_text='R 진루   F 귀루   /   ESC 일시정지   H 조작법'
     if f.can_advance(now):
-        remain=max(0,f.DECISION_END-elapsed)
-        msg=f'선택 주자: {f.lead}루  |  추가 진루?  {remain:.1f}초'
-        help_text='R 추가 진루   /   기다리면 베이스 유지   /   F 귀루   /   ESC 일시정지'
-        art.rect(340,116,420*remain/(f.DECISION_END-f.SETTLE),6,art.GOLD)
-        margin=f.extra_base_margin()
-        app.txt(30,330,'진루 여유 있음' if margin>.1 else '송구 주의! 귀루 준비',18,
-                art.MINT if margin>.1 else art.GOLD)
+        msg=''
     elif f.race=='running':
-        msg='송구와 승부! R 진루 중 / F 귀루'
-        help_text='F를 누르면 현재 베이스로 돌아갑니다. 공이 먼저 도착하면 아웃!'
+        msg=''
     elif f.race in ('safe','out','returned','returning'):
-        msg={'safe':'SAFE! 추가 진루 성공','out':'OUT! 송구가 먼저 도착했습니다',
-             'returned':'귀루 완료!','returning':'주자가 돌아가는 중입니다'}[f.race]
+        msg={'safe':'SAFE','out':'OUT','returned':'','returning':''}[f.race]
     elif f.result=='homer':
-        msg='HOME RUN! 모든 주자가 홈으로 들어옵니다' if f.over_fence(now) else '멀리 뻗는 타구! 담장을 향해 날아갑니다'
+        msg=''
     if f.caught:
-        msg='뜬공 아웃! 바운드 전에 잡았습니다' if f.trajectory=='fly' else '직선타 아웃! 바운드 전에 잡았습니다'
-        help_text='타자 아웃 / 기존 주자는 베이스 유지 / ESC 일시정지'
-    elif f.catch_at is not None:
-        msg='공중 타구! 바운드 전에 잡히면 아웃입니다'
-    if f.run_started is not None:
-        art.panel(820,180,245,120)
-        for y,label,value,color in ((259,'주자',f.progress(now),art.MINT),
-                                    (215,'송구',max(0,min(1,(now-f.run_started)/f.throw_duration)),art.GOLD)):
-            app.txt(836,y,label,18,color)
-            art.rect(887,y-2,155,7,(43,62,71))
-            art.rect(887,y-2,155*value,7,color)
+        msg='OUT'
     footer(app,msg,help_text)
 
 

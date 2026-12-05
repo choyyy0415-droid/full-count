@@ -111,6 +111,9 @@ class FieldPlay:
         self.run_duration = 2.0
         self.throw_duration = None
         self.throw_at = None
+        if self.result!='homer' and self.catch_at is None:
+            release,self.throw_at,_,_=self.throw_window()
+            self.throw_duration=self.throw_at-release
 
     def flight_height(self, elapsed):
         t = max(0, min(1, elapsed / self.FLIGHT))
@@ -173,8 +176,7 @@ class FieldPlay:
         """Release and arrival times share the same clock as the runner verdict."""
         if self.result == 'homer' or self.catch_at is not None:
             return None
-        # Keep the verdict clock unchanged, but use the visible glove positions
-        # as the flight endpoints so the ball does not jump on release.
+        # Defense runs on its own clock from pickup, regardless of runner input.
         _,cover,_,_,_,relay=self.defense_plan()
         first_target=relay if self.fielder_index in OUTFIELDERS else cover
         last_origin=relay if self.fielder_index in OUTFIELDERS else self.landing
@@ -182,11 +184,13 @@ class FieldPlay:
         origin=(self.landing[0]+offset[0],self.landing[1])
         receive_offset=glove_offset((last_origin[0]-cover[0],last_origin[1]-cover[1]))
         visible_target=(cover[0]+receive_offset[0],cover[1])
-        if self.run_started is not None:
-            return self.run_started+.4,self.throw_at,origin,visible_target
-        release = self.started + (self.DECISION_END if self.manual else self.pickup_at + .25)
+        release = self.started+self.pickup_at+.25
         target = self.receiving_point(self.cover_base())
-        arrival = release + .35 + math.dist(self.landing, target) / 450
+        if self.fielder_index in OUTFIELDERS:
+            distance=math.dist(self.landing,relay)+math.dist(relay,target)
+            arrival=release+.65+distance/150
+        else:
+            arrival=release+.35+math.dist(self.landing,target)/450
         return release, arrival, origin, visible_target
 
     def throw_legs(self):
@@ -319,28 +323,23 @@ class FieldPlay:
         return (self.result == 'homer' and
                 fence_distance(self.ball_position(now)[:2]) >= 1)
 
-    def extra_base_margin(self):
-        if not self.manual:
-            return None
-        distance = math.dist(self.landing, self.receiving_point(self.lead + 1))
-        return .65 + distance / 225 - self.run_duration
-
     def elapsed(self, now):
         return max(0, now - self.started)
 
+    def decision_deadline(self):
+        arrival=self.throw_window()[1] if self.throw_window() else self.started+self.SETTLE
+        return max(self.started+self.SETTLE+.8,
+                   min(self.started+self.DECISION_END,arrival+.35))
+
     def can_advance(self, now):
         self.update(now)
-        return (self.manual and self.SETTLE <= self.elapsed(now) < self.DECISION_END
+        return (self.manual and self.SETTLE <= self.elapsed(now) and now<self.decision_deadline()
                 and self.run_started is None)
 
     def advance(self, now):
         if not self.can_advance(now):
             return False
         self.run_started = now
-        distance = math.dist(self.landing, self.receiving_point(self.lead + 1))
-        # Infield relay time makes long outfield hits safer than shallow ones.
-        self.throw_duration = .65 + distance / 225
-        self.throw_at = now + self.throw_duration
         self.race = 'running'
         return True
 
@@ -358,7 +357,7 @@ class FieldPlay:
             return 0
         if self.return_started is not None:
             return max(0, self.return_progress - (now - self.return_started) / self.run_duration)
-        end = min(now, self.throw_at) if self.race == 'out' else now
+        end = min(now,self.run_started+self.run_duration) if self.race=='out' else now
         return max(0, min(1, (end - self.run_started) / self.run_duration))
 
     def update(self, now):
@@ -371,8 +370,9 @@ class FieldPlay:
             self.preview_bases = [False] * 3 if self.outs_before == 2 else list(self.original)
         if self.race == 'running':
             runner_arrival = self.run_started + self.run_duration
-            # Compare scheduled arrivals, not frame sampling order.
-            if now >= min(runner_arrival, self.throw_at):
+            # A ball waiting at the base does not retire a runner halfway there.
+            # Allow a retreat until the runner reaches that base.
+            if now >= runner_arrival:
                 self.race = 'safe' if runner_arrival <= self.throw_at else 'out'
         elif self.race == 'returning' and self.progress(now) <= 0:
             self.race = 'returned'
@@ -383,10 +383,11 @@ class FieldPlay:
             return self.caught and now >= self.catch_at + .9
         if self.run_started is None:
             if self.manual:
-                return now >= self.throw_window()[1] + .35
-            return self.elapsed(now) >= self.SETTLE + .6
+                return now>=self.decision_deadline()
+            window=self.throw_window()
+            return now>=max(self.started+self.SETTLE+.6,window[1]+.35 if window else 0)
         if self.race in ('safe', 'out'):
-            resolved = min(self.run_started + self.run_duration, self.throw_at)
+            resolved = self.run_started+self.run_duration
             return now >= max(resolved+1.0,self.throw_at+.15)
         if self.race == 'returned':
             returned=self.return_started+self.return_progress*self.run_duration+.8

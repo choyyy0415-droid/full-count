@@ -7,6 +7,37 @@ from stadium import fence_distance
 
 
 class FieldPlayTest(unittest.TestCase):
+    def test_defense_starts_before_a_runner_decides_and_input_does_not_restart_it(self):
+        waiting=FieldPlay(Game(),'double',0,direction=1)
+        running=FieldPlay(Game(),'double',0,direction=1)
+        original=running.throw_legs()
+        self.assertLess(original[0].release,running.SETTLE)
+        self.assertGreater(original[-1].arrival,running.SETTLE)
+        self.assertTrue(running.advance(3))
+        self.assertEqual(original,running.throw_legs())
+        for now in (2,2.9,3,3.5,4,5):
+            self.assertEqual(waiting.ball_position(now),running.ball_position(now))
+        self.assertEqual(waiting.throw_at,running.throw_at)
+
+    def test_waiting_to_run_changes_the_result_against_the_same_relay(self):
+        early=FieldPlay(Game(),'double',0,direction=1)
+        late=FieldPlay(Game(),'double',0,direction=1)
+        self.assertTrue(early.advance(early.SETTLE))
+        self.assertTrue(late.advance(late.throw_at-.2))
+        early.update(10);late.update(10)
+        self.assertEqual(early.race,'safe')
+        self.assertEqual(late.race,'out')
+        self.assertEqual(early.throw_legs(),late.throw_legs())
+
+    def test_runner_can_retreat_from_a_base_that_already_has_the_ball(self):
+        f=FieldPlay(Game(),'double',0,direction=1)
+        f.advance(f.throw_at-.2)
+        f.update(f.throw_at+.1)
+        self.assertEqual(f.race,'running')
+        self.assertTrue(f.retreat(f.throw_at+.1))
+        f.update(10)
+        self.assertEqual(f.race,'returned')
+
     def test_deep_hits_keep_infielders_near_the_diamond(self):
         for direction in (-1,-.5,0,.5,1):
             f=FieldPlay(Game(),'double',0,direction)
@@ -83,7 +114,7 @@ class FieldPlayTest(unittest.TestCase):
         f.commit(g)
         self.assertEqual(g.bases,[False,True,False])
 
-    def test_no_retreat_after_throw_already_arrived(self):
+    def test_no_retreat_after_runner_arrives_at_a_guarded_base(self):
         f=FieldPlay(Game(),'single',0)
         f.advance(3)
         self.assertFalse(f.retreat(5))
