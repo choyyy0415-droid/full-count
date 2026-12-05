@@ -74,7 +74,7 @@ class PlayTest(unittest.TestCase):
             e=SimpleNamespace(type=p.SDL_KEYDOWN,key=key)
             with patch.object(p,'get_events',return_value=[e]):app.events(when)
         self.assertEqual(app.field.race,'returning')
-        app.update(16)
+        app.update(max(16,app.field.throw_at+.2))
         self.assertIsNone(app.field)
         self.assertEqual(app.game.bases,[False,True,False])
         self.assertEqual(app.stage,'ready')

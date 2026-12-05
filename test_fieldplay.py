@@ -135,11 +135,50 @@ class FieldPlayTest(unittest.TestCase):
         self.assertTrue(f.advance(3))
         release,arrival,origin,target=f.throw_window()
         self.assertEqual(arrival,f.throw_at)
-        x,y,height=f.ball_position((release+arrival)/2)
-        self.assertAlmostEqual(x,(origin[0]+target[0])/2)
-        self.assertAlmostEqual(y,(origin[1]+target[1])/2)
-        self.assertGreater(height,20)
+        legs=f.throw_legs()
+        self.assertEqual(len(legs),2)
+        self.assertIn(legs[0].receiver,(5,6))
+        self.assertEqual(legs[0].receiver,legs[1].thrower)
+        self.assertNotIn(legs[1].receiver,OUTFIELDERS)
+        self.assertEqual(legs[-1].arrival,arrival)
+        for leg in legs:
+            x,y,height=f.ball_position((leg.release+leg.arrival)/2)
+            self.assertAlmostEqual(x,(leg.origin[0]+leg.target[0])/2)
+            self.assertAlmostEqual(y,(leg.origin[1]+leg.target[1])/2)
+            self.assertGreater(height,20)
         self.assertEqual(len(f.defenders(1)),9)
+
+    def test_outfield_throws_pass_through_an_infielder_and_not_an_outfielder(self):
+        for direction in (-1,-.5,0,.5,1):
+            for base_state in ([False]*3,[True,False,False],[False,True,False]):
+                f=FieldPlay(Game(bases=base_state),'double',0,direction)
+                f.advance(3)
+                first,second=f.throw_legs()
+                self.assertIn(first.thrower,OUTFIELDERS)
+                self.assertIn(first.receiver,(5,6))
+                self.assertEqual(first.receiver,second.thrower)
+                self.assertNotIn(second.receiver,OUTFIELDERS)
+                self.assertGreater(second.release,first.arrival)
+                caught=f.defenders(first.arrival)[first.receiver]
+                thrown=f.defenders(second.release)[second.thrower]
+                self.assertEqual(caught.role,'중계 포구')
+                self.assertEqual(thrown.role,'중계 송구')
+                for moment in (first.arrival,second.release,second.arrival):
+                    self.assertLess(math.dist(f.ball_position(moment-.00001),
+                                              f.ball_position(moment+.00001)),3)
+
+    def test_retreat_waits_for_the_relay_to_finish(self):
+        f=FieldPlay(Game(),'double',0,direction=1)
+        f.advance(3);f.retreat(3.1)
+        arrival=f.throw_legs()[-1].arrival
+        self.assertFalse(f.done(arrival-.001))
+        self.assertTrue(f.done(arrival+.2))
+
+    def test_close_infield_hit_throws_directly_to_a_base(self):
+        f=FieldPlay(Game(),'out',0)
+        legs=f.throw_legs()
+        self.assertEqual(len(legs),1)
+        self.assertNotIn(legs[0].receiver,OUTFIELDERS)
 
     def test_home_run_is_not_fielded_after_it_leaves_the_park(self):
         f=FieldPlay(Game(),'homer',0)

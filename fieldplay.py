@@ -41,6 +41,16 @@ class DefenderView:
     action: float = 0
 
 
+@dataclass(frozen=True)
+class ThrowLeg:
+    thrower: int
+    receiver: int
+    release: float
+    arrival: float
+    origin: tuple
+    target: tuple
+
+
 def lerp(a, b, t):
     t = max(0, min(1, t))
     return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
@@ -139,18 +149,38 @@ class FieldPlay:
         x, y = BASES[base]
         return x + 28, y + 8
 
+    def defense_plan(self):
+        bx,by=BASES[self.cover_base()]
+        target=(bx+18,by+8)
+        cover=min((i for i in (*INFIELDERS,8) if i!=self.fielder_index),
+                  key=lambda i:math.dist(DEFENDERS[i],target))
+        backup_target=inside_field((self.landing[0],self.landing[1]+60),.87)
+        backup=min((i for i in OUTFIELDERS if i!=self.fielder_index),
+                   key=lambda i:math.dist(DEFENDERS[i],backup_target))
+        backup_target=limited_move(DEFENDERS[backup],backup_target,140)
+        relay_target=lerp(target,self.landing,.45)
+        relay_target=(relay_target[0],min(relay_target[1],BASES[2][1]+25))
+        # Shortstop / second baseman cuts off outfield throws. Other outfielders
+        # back up the hit, and never receive the throw back toward the diamond.
+        relay_candidates=[i for i in (5,6) if i not in (cover,self.fielder_index)]
+        if not relay_candidates:relay_candidates=[i for i in INFIELDERS if i not in (cover,self.fielder_index)]
+        relay=min(relay_candidates,
+                  key=lambda i:math.dist(DEFENDERS[i],relay_target))
+        relay_target=limited_move(DEFENDERS[relay],relay_target,80)
+        return cover,target,backup,backup_target,relay,relay_target
+
     def throw_window(self):
         """Release and arrival times share the same clock as the runner verdict."""
         if self.result == 'homer' or self.catch_at is not None:
             return None
         # Keep the verdict clock unchanged, but use the visible glove positions
         # as the flight endpoints so the ball does not jump on release.
-        base=self.cover_base()
-        bx,by=BASES[base]
-        cover=(bx+18,by+8)
-        offset=glove_offset((cover[0]-self.landing[0],cover[1]-self.landing[1]))
+        _,cover,_,_,_,relay=self.defense_plan()
+        first_target=relay if self.fielder_index in OUTFIELDERS else cover
+        last_origin=relay if self.fielder_index in OUTFIELDERS else self.landing
+        offset=glove_offset((first_target[0]-self.landing[0],first_target[1]-self.landing[1]))
         origin=(self.landing[0]+offset[0],self.landing[1])
-        receive_offset=glove_offset((self.landing[0]-cover[0],self.landing[1]-cover[1]))
+        receive_offset=glove_offset((last_origin[0]-cover[0],last_origin[1]-cover[1]))
         visible_target=(cover[0]+receive_offset[0],cover[1])
         if self.run_started is not None:
             return self.run_started+.4,self.throw_at,origin,visible_target
@@ -159,25 +189,31 @@ class FieldPlay:
         arrival = release + .35 + math.dist(self.landing, target) / 450
         return release, arrival, origin, visible_target
 
+    def throw_legs(self):
+        window=self.throw_window()
+        if window is None:return ()
+        release,arrival,origin,target=window
+        cover,cover_pos,_,_,relay,relay_pos=self.defense_plan()
+        if self.fielder_index not in OUTFIELDERS:
+            return (ThrowLeg(self.fielder_index,cover,release,arrival,origin,target),)
+        dx,_=glove_offset((self.landing[0]-relay_pos[0],self.landing[1]-relay_pos[1]))
+        relay_glove=(relay_pos[0]+dx,relay_pos[1])
+        dx,_=glove_offset((cover_pos[0]-relay_pos[0],cover_pos[1]-relay_pos[1]))
+        relay_release=(relay_pos[0]+dx,relay_pos[1])
+        d1=math.dist(origin,relay_glove);d2=math.dist(relay_release,target)
+        flight=max(.02,arrival-release-.22)
+        caught=release+flight*d1/max(.001,d1+d2)
+        return (ThrowLeg(self.fielder_index,relay,release,caught,origin,relay_glove),
+                ThrowLeg(relay,cover,caught+.22,arrival,relay_release,target))
+
     def defenders(self, now):
         """Chase, cover, throw and recover without teleporting fielders to bases."""
         elapsed = self.elapsed(now)
-        bx, by = BASES[self.cover_base()]
-        target = (bx + 18, by + 8)
-        candidates = [i for i in (*INFIELDERS,8) if i != self.fielder_index]
-        cover = min(candidates, key=lambda i: math.dist(DEFENDERS[i], target))
-        backup_target = inside_field((self.landing[0],self.landing[1]+60),.87)
-        backup = min((i for i in OUTFIELDERS if i != self.fielder_index),
-                     key=lambda i: math.dist(DEFENDERS[i], backup_target))
-        backup_target=limited_move(DEFENDERS[backup],backup_target,140)
-        # One infielder supports the relay near the diamond; he never runs
-        # all the way to the outfielder's pickup/backup location.
-        relay_target=lerp(target,self.landing,.45)
-        relay_target=(relay_target[0],min(relay_target[1],BASES[2][1]+25))
-        relay=min((i for i in INFIELDERS if i not in (cover,self.fielder_index)),
-                  key=lambda i:math.dist(DEFENDERS[i],relay_target))
-        relay_target=limited_move(DEFENDERS[relay],relay_target,80)
+        cover,target,backup,backup_target,relay,relay_target=self.defense_plan()
         window = self.throw_window()
+        legs=self.throw_legs()
+        out_target=relay_target if len(legs)==2 else target
+        incoming=relay_target if len(legs)==2 else self.landing
         views = []
         for index, home in enumerate(DEFENDERS):
             pos, pose, role = home, 'idle', ''
@@ -188,7 +224,7 @@ class FieldPlay:
                     t = (elapsed - .18) / max(.01, self.chase_duration)
                     pos = lerp(home, self.catch_point or self.landing, t)
                     endpoint=self.catch_point or self.landing
-                    direction=(endpoint[0]-home[0],endpoint[1]-home[1]) if 0<t<1 else (target[0]-pos[0],target[1]-pos[1])
+                    direction=(endpoint[0]-home[0],endpoint[1]-home[1]) if 0<t<1 else (out_target[0]-pos[0],out_target[1]-pos[1])
                     pose = 'run' if 0 < t < 1 else 'idle'
                     if elapsed>=self.pickup_at:pose='hold'
                     if self.catch_at is not None and now>=self.catch_at:direction=(0,-1)
@@ -202,7 +238,7 @@ class FieldPlay:
                     duration = math.dist(home, target) / 200
                     t = (elapsed - .18) / max(.01, duration)
                     pos = lerp(home, target, t)
-                    direction=(target[0]-home[0],target[1]-home[1]) if 0<t<1 else (self.landing[0]-target[0],self.landing[1]-target[1])
+                    direction=(target[0]-home[0],target[1]-home[1]) if 0<t<1 else (incoming[0]-target[0],incoming[1]-target[1])
                     pose = 'run' if 0 < t < 1 else 'ready'
                     if window and window[1]-.16<=now<window[1]+.25:pose='catch'
                     elif window and now>=window[1]:pose='hold'
@@ -216,9 +252,17 @@ class FieldPlay:
                 elif index == relay and self.catch_at is None and self.fielder_index in OUTFIELDERS:
                     t=(elapsed-.3)/max(.01,math.dist(home,relay_target)/170)
                     pos=lerp(home,relay_target,t)
-                    direction=(relay_target[0]-home[0],relay_target[1]-home[1])
+                    direction=(relay_target[0]-home[0],relay_target[1]-home[1]) if 0<t<1 else (self.landing[0]-pos[0],self.landing[1]-pos[1])
                     pose='run' if 0<t<1 else 'ready'
                     role='중계 대기'
+                    if len(legs)==2:
+                        received=legs[0].arrival;sent=legs[1].release
+                        if received-.16<=now<sent-.18:
+                            pose,role='catch','중계 포구'
+                        elif sent-.18<=now<sent+.25:
+                            direction=(target[0]-pos[0],target[1]-pos[1])
+                            pose,role='throw','중계 송구'
+                            action=(now-sent+.18)/.43
                 if window and now > window[1] + .25:
                     direction=(home[0]-pos[0],home[1]-pos[1])
                     pos = lerp(pos, home, (now - window[1] - .25) / 1.2)
@@ -244,6 +288,7 @@ class FieldPlay:
             return x, y, self.flight_height(elapsed)
         if elapsed < self.pickup_at:
             return *self.landing, 4
+        legs=self.throw_legs()
         release, arrival, origin, target = self.throw_window()
         if now < release:
             if now>=release-.18:
@@ -252,10 +297,20 @@ class FieldPlay:
                 if facing(view.direction)=='left':hx=23-hx
                 return view.position[0]+(hx-12)*2,view.position[1],hy*2
             return origin[0], origin[1], 20
-        t = (now - release) / max(.01, arrival - release)
-        x, y = lerp(origin, target, t)
-        if t < 1:
-            return x, y, 32*(1-t)+20*t+math.sin(max(0,t)*math.pi)*38
+        for i,leg in enumerate(legs):
+            if leg.release<=now<leg.arrival:
+                t=(now-leg.release)/(leg.arrival-leg.release)
+                x,y=lerp(leg.origin,leg.target,t)
+                return x,y,32*(1-t)+20*t+math.sin(t*math.pi)*38
+            if i+1<len(legs) and leg.arrival<=now<legs[i+1].release:
+                next_leg=legs[i+1]
+                if now<next_leg.release-.18:return *leg.target,20
+                view=self.defenders(now)[next_leg.thrower]
+                hx,hy=throw_hand((now-next_leg.release+.18)/.43)
+                if facing(view.direction)=='left':hx=23-hx
+                hand=(view.position[0]+(hx-12)*2,view.position[1],hy*2)
+                turn=min(1,(now-(next_leg.release-.18))/.03)
+                return tuple(a+(b-a)*turn for a,b in zip((*leg.target,20),hand))
         receiver = next(view for view in self.defenders(now) if view.role == '베이스 커버')
         dx,height=glove_offset(receiver.direction)
         return receiver.position[0]+dx,receiver.position[1],height
@@ -332,9 +387,10 @@ class FieldPlay:
             return self.elapsed(now) >= self.SETTLE + .6
         if self.race in ('safe', 'out'):
             resolved = min(self.run_started + self.run_duration, self.throw_at)
-            return now >= resolved + 1.0
+            return now >= max(resolved+1.0,self.throw_at+.15)
         if self.race == 'returned':
-            return now >= self.return_started + self.return_progress * self.run_duration + .8
+            returned=self.return_started+self.return_progress*self.run_duration+.8
+            return now>=max(returned,self.throw_at+.15)
         return False
 
     def commit(self, game):

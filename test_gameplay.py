@@ -102,10 +102,11 @@ class FinalFlowTest(unittest.TestCase):
         self.assertNotEqual(cover0.position,cover1.position)
         self.assertTrue(f.advance(3))
         release,arrival,origin,target=f.throw_window()
-        x,y,height=f.ball_position((release+arrival)/2)
-        self.assertAlmostEqual(x,(origin[0]+target[0])/2)
-        self.assertAlmostEqual(y,(origin[1]+target[1])/2)
-        self.assertGreater(height,20)
+        for leg in f.throw_legs():
+            x,y,height=f.ball_position((leg.release+leg.arrival)/2)
+            self.assertAlmostEqual(x,(leg.origin[0]+leg.target[0])/2)
+            self.assertAlmostEqual(y,(leg.origin[1]+leg.target[1])/2)
+            self.assertGreater(height,20)
         f.update(3+f.run_duration+.001)
         self.assertEqual(f.race,'safe')
 

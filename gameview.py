@@ -73,6 +73,15 @@ def field_screen(app,now):
         art.rect(x-4,y-2,8,3,(23,67,49))
         if f.result=='homer':art.rect(x-9,y+height-9,18,18,art.INK)
         art.ball(x,y+height,7 if f.result=='homer' else (5 if elapsed<f.FLIGHT else 4))
+    legs=f.throw_legs()
+    if len(legs)==2 and legs[0].release<=now<legs[-1].arrival:
+        relay=f.defenders(now)[legs[0].receiver]
+        x,y=relay.position
+        label=('유격수' if relay.index==5 else '2루수')+' 중계'
+        art.rect(x-52,y+48,104,25,art.INK)
+        app.center(x,y+61,label,18,art.MINT)
+        phase='외야 → 내야 중계수' if now<legs[1].release else '중계수 → '+('홈' if f.cover_base()==4 else f'{f.cover_base()}루')
+        app.txt(30,330,phase,18,art.MINT)
     title={'single':'BASE HIT','double':'DOUBLE','homer':'HOME RUN','out':'GROUND OUT'}[f.result]
     if f.trajectory == 'fly' and f.result != 'homer' and elapsed<f.FLIGHT:title='FLY BALL'
     elif f.trajectory == 'line' and f.catch_at is not None:title='LINE DRIVE'
