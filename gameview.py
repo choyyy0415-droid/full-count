@@ -12,13 +12,13 @@ from menu_layout import (DIFFICULTY_BUTTONS, INNING_BUTTONS, START_BUTTONS,
 def menu_button(app,button,title,selected=False,subtitle=None,accent=art.MINT):
     x,y,w,h=button.rect
     hovered=button.contains(*app.mouse)
-    primary=button.action=='start'
+    primary=button.action=='start' and button.value=='full'
     border=accent if selected else (art.GOLD if hovered else (54,76,89))
-    if primary and not hovered:border=(75,125,112) if button.value=='batter' else (71,109,145)
+    if primary and not hovered:border=(75,125,112)
     art.rect(x+3,y-3,w,h,(6,15,25))
     art.rect(x,y,w,h,border)
     fill=(32,65,68) if selected else ((33,53,66) if hovered else (22,39,54))
-    if primary:fill=(35,83,70) if button.value=='batter' else (32,63,91)
+    if primary:fill=(35,83,70)
     art.rect(x+2,y+2,w-4,h-4,fill)
     if selected:art.rect(x+2,y+2,4,h-4,accent)
     app.center(x+w/2,y+h/2+(12 if subtitle else 0),title,30 if primary else (23 if h>40 else 18),
@@ -42,9 +42,8 @@ def menu_screen(app,now):
     for button in INNING_BUTTONS:
         menu_button(app,button,str(button.value)+' 이닝',app.innings==button.value)
     for button in START_BUTTONS:
-        batting=button.value=='batter'
-        menu_button(app,button,'타자로 시작' if batting else '투수로 시작',
-                    subtitle='B / ENTER' if batting else 'P',accent=art.GOLD)
+        title={'full':'전체 경기 시작','batter':'타격 전용  B','pitcher':'투구 전용  P'}[button.value]
+        menu_button(app,button,title,subtitle='ENTER' if button.value=='full' else None,accent=art.GOLD)
     menu_button(app,HELP_BUTTON,'조작법  H')
     menu_button(app,SOUND_BUTTON,'효과음  '+('OFF' if app.effects.muted else 'ON'))
     art.rect(0,0,1100,125,art.INK)
@@ -73,7 +72,7 @@ def hud(app):
         app.txt(508,y,label,18,(163,187,198))
         for i in range(limit):
             p.draw_circle(548+i*22,y,6,*(color if i<count else (48,68,80)),filled=True)
-    app.txt(674,718,'HOME / '+('타자' if app.role=='batter' else '투수'),23,art.MINT)
+    app.txt(674,718,'HOME / '+('타자' if app.role=='batter' else '투수') if app.controls_half() else 'AI 경기',23,art.MINT)
     app.txt(674,682,app.difficulty.name+(' · 타격 가이드' if app.difficulty.guide else ' · 직접 승부'),18,(163,187,198))
     for i,(x,y) in enumerate([(1037,692),(1011,718),(985,692)]):
         art.polygon([(x,y-9),(x+10,y),(x,y+9),(x-10,y)],art.GOLD if g.bases[i] else (48,68,80),2)
@@ -93,15 +92,17 @@ def field_screen(app,now):
     elapsed=f.elapsed(now)
     if f.result!='homer':app.center(550,627,'FULL COUNT PARK',18,(177,206,186))
     actors=[]
+    defense_team='home' if app.game.half==0 else 'away'
+    batting_team='away' if app.game.half==0 else 'home'
     for view in f.defenders(now):
-        actors.append((view.position[1], 'away', view.position, view.pose, False,
+        actors.append((view.position[1], defense_team, view.position, view.pose, False,
                        view.direction,now+view.index*.071,view.action))
     previous=f.runners(max(f.started,now-.04))
     for index,(pos,selected) in enumerate(f.runners(now)):
         old=previous[index][0] if index<len(previous) else pos
         direction=(pos[0]-old[0],pos[1]-old[1])
         running=math.hypot(*direction)>.05
-        actors.append((pos[1], 'home', pos, 'run' if running else 'idle', selected,
+        actors.append((pos[1], batting_team, pos, 'run' if running else 'idle', selected,
                        direction if running else (0,-1),now+index*.11,0))
     # Back-to-front drawing keeps the near player visible at a receiving base.
     for _,team,pos,pose,selected,direction,clock,action in sorted(actors,key=lambda item:item[0],reverse=True):
@@ -134,6 +135,7 @@ def field_screen(app,now):
         app.txt(42,368,app.feedback if app.role=='batter' else 'BALL IN PLAY',18,(163,187,198))
     msg=''
     help_text='R 진루   F 귀루   /   ESC 일시정지   H 조작법'
+    if not f.manual:help_text='ESC 일시정지   H 조작법'
     if f.can_advance(now):
         msg=''
     elif f.race=='running':
@@ -166,12 +168,13 @@ def pitch_screen(app,now):
         p.draw_line(x,bottom,x,top,158,186,161)
         p.draw_line(left,y,right,y,158,186,161)
     mx,my=app.mouse
-    p.draw_rectangle(mx-13,my-13,mx+13,my+13,*art.GOLD)
-    p.draw_line(mx-22,my,mx+22,my,*art.GOLD)
-    p.draw_line(mx,my-22,mx,my+22,*art.GOLD)
+    if app.controls_half():
+        p.draw_rectangle(mx-13,my-13,mx+13,my+13,*art.GOLD)
+        p.draw_line(mx-22,my,mx+22,my,*art.GOLD)
+        p.draw_line(mx,my-22,mx,my+22,*art.GOLD)
     if app.pitch:
         b=app.pitch
-        if app.role=='batter' and app.difficulty.guide and not b['swing']:
+        if app.controls_half() and app.role=='batter' and app.difficulty.guide and not b['swing']:
             tx,ty=b['target']
             p.draw_rectangle(tx-21,ty-21,tx+21,ty+21,*art.MINT)
             p.draw_rectangle(tx-25,ty-25,tx+25,ty+25,83,154,128)
@@ -217,11 +220,12 @@ def pitch_screen(app,now):
     else:
         text='선택: '+['직구','슬라이더','체인지업'][app.kind]
         help_text='1 직구  2 슬라이더  3 체인지업   마우스 코스   Space 게이지 시작 / 정지'
+    if not app.controls_half():text='AI / '+['직구','슬라이더','체인지업'][app.kind]
     art.rect(820,565,250,48,art.INK)
     art.rect(820,565,3,48,art.GOLD)
     app.txt(838,589,text,18,art.GOLD)
     app.txt(820,115,'ESC 일시정지 / H 도움말',18)
-    footer(app,app.message,help_text)
+    footer(app,app.message,help_text if app.controls_half() else 'ESC 일시정지   H 조작법')
 
 
 def intro_screen(app,now):
@@ -233,7 +237,7 @@ def intro_screen(app,now):
     app.center(550,540,'FULL COUNT',52,art.CREAM)
     app.center(550,466,'HOME  vs  AWAY',23,art.MINT)
     app.center(550,375,'VS',52,art.GOLD)
-    role='타자' if app.role=='batter' else '투수'
+    role='전체 경기' if app.mode=='full' else ('타격 전용' if app.role=='batter' else '투구 전용')
     app.center(550,303,f'{app.innings}이닝 경기 / {role} / {app.difficulty.name}',23)
     app.center(550,237,'SPACE로 바로 시작',18)
     t=max(0,min(1,(now-app.intro_started)/2.2))
@@ -296,7 +300,7 @@ def result_screen(app,now):
             app.txt(x,y,str(value),23)
     p.draw_line(105,402,990,402,62,85,94)
     app.center(550,290,'R 득점    H 안타    HR 홈런',18)
-    app.center(550,246,f'{innings}이닝 종료 / {app.difficulty.name} / 총 {app.total_pitches}구 조작',23,art.MINT)
+    app.center(550,246,f'{innings}이닝 종료 / {app.difficulty.name} / 총 {app.total_pitches}구',23,art.MINT)
     app.center(550,193,'Enter 다시 경기 / ESC 역할 선택',23)
 
 

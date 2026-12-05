@@ -7,7 +7,7 @@ import time
 import ctypes
 from pathlib import Path
 import pico2d as p
-from baseball import Game, contact, simulate_half
+from baseball import Game, contact
 from fieldplay import FieldPlay
 from audiofx import Effects
 from player_sprites import WINDUP, SWING_CONTACT, BATTER_TIMES
@@ -31,6 +31,7 @@ class App:
         self.screen = 'menu'
         self.innings = 1
         self.role = 'batter'
+        self.mode = 'batter'
         self.mouse = (550, 330)
         self.kind = 0
         self.predict = -1
@@ -68,7 +69,8 @@ class App:
         return DIFFICULTIES[self.difficulty_index]
 
     def start(self, role):
-        self.role = role
+        self.mode=role
+        self.role='pitcher' if role=='full' else role
         self.game = Game(innings=self.innings)
         self.screen = 'game'
         self.pitch = None
@@ -117,11 +119,15 @@ class App:
 
     def player_half(self):
         # Player always controls HOME. Batting bottom or pitching top.
+        if self.mode=='full':return self.game.half
         return 1 if self.role == 'batter' else 0
+
+    def controls_half(self):
+        return self.game is not None and self.game.half==self.player_half()
 
     def pitch_start(self, now, accuracy=1.0):
         self.hit_trajectory = None
-        if self.role == 'batter':
+        if self.role=='batter' or not self.controls_half():
             self.kind = random.choices(range(3), [5, 3, 2] if self.game.strikes < 2 else [3, 4, 3])[0]
             if random.random() < .68:
                 target = (random.uniform(465, 635), random.uniform(245, 435))
@@ -142,7 +148,7 @@ class App:
     def finish(self, result, now):
         if result in ('single', 'double', 'homer', 'out'):
             self.field = FieldPlay(self.game, result, now + .55, self.hit_direction,
-                                   manual=self.role == 'batter',
+                                   manual=self.role=='batter' and self.controls_half(),
                                    trajectory=self.hit_trajectory or ('line' if result=='double' else 'ground'))
             self.effects.play('hit')
             self.pitch = None
@@ -164,6 +170,13 @@ class App:
             self.screen = 'result'
             self.result_started = now
         elif before != (g.inning, g.half):
+            if self.mode=='full':
+                self.role='pitcher' if g.half==0 else 'batter'
+                self.kind=0
+                self.predict=-1
+                self.swing_started=None
+                self.pitcher_started=None
+                self.contact_result=None
             self.message += '   3아웃, 공수 교대'
             self.inning_banner(now)
 
@@ -214,20 +227,16 @@ class App:
                 self.apply_result(None, now, message, before)
             return
         if self.game.half != self.player_half():
-            runs = simulate_half(self.game)
-            self.message = f'자동 공수 종료: {runs}점 득점. 내 차례 준비!'
-            self.wait_until = now + 1.6
-            if self.game.over:
-                self.screen = 'result'
-                self.result_started = now
-            else:
-                self.inning_banner(now)
-            return
-        if self.pitch and now >= self.pitch['start'] + self.pitch['duration'] + .2:
+            if not self.pitch:
+                self.pitch_start(now)
+                self.message='AI 경기'
+        ai_batter=not self.controls_half() or self.role=='pitcher'
+        if self.pitch and now>=self.pitch['start']+self.pitch['duration']+(0 if ai_batter else .2):
+            resolved_at=self.pitch['start']+self.pitch['duration'] if ai_batter else now
             x, y = self.pitch['target']
             inside = ZONE[0] <= x <= ZONE[2] and ZONE[1] <= y <= ZONE[3]
             result = 'strike' if inside else 'ball'
-            if self.role == 'pitcher':
+            if ai_batter:
                 cell = (self.kind, int((x-385)//100), int((y-175)//110))
                 repeated = self.recent.count(cell)
                 swing_chance = .78 if inside else .25
@@ -243,9 +252,10 @@ class App:
                 self.hit_trajectory = ('fly' if random.random() < .25 else
                                        ('line' if result == 'double' else 'ground')) if swung else None
                 if swung:
-                    self.swing_started = now - SWING_CONTACT
+                    self.swing_started = resolved_at-SWING_CONTACT
                     self.swing_until = self.swing_started + sum(BATTER_TIMES)
-            self.finish(result, now)
+                    self.contact_point=self.pitch['target']
+            self.finish(result,resolved_at)
 
     def action(self, now):
         if self.screen != 'game' or now < self.wait_until or self.game.half != self.player_half():
@@ -283,7 +293,7 @@ class App:
                         elif button.action=='help':self.open_overlay('help',now)
                         elif button.action=='sound':self.effects.muted=not self.effects.muted
                         break
-                elif self.screen == 'game' and self.role == 'batter' and self.pitch:
+                elif self.screen=='game' and self.controls_half() and self.role=='batter' and self.pitch:
                     self.swing(now)
             elif e.type == p.SDL_KEYDOWN:
                 if e.key == p.SDLK_m:
@@ -306,19 +316,20 @@ class App:
                         step = -1 if e.key == p.SDLK_LEFT else 1
                         self.innings = choices[(choices.index(self.innings)+step) % 4]
                     elif e.key == p.SDLK_d: self.difficulty_index = (self.difficulty_index + 1) % len(DIFFICULTIES)
-                    elif e.key in (p.SDLK_b, p.SDLK_RETURN): self.begin('batter', now)
+                    elif e.key==p.SDLK_RETURN:self.begin('full',now)
+                    elif e.key==p.SDLK_b:self.begin('batter',now)
                     elif e.key == p.SDLK_p: self.begin('pitcher', now)
                 elif self.screen == 'intro':
                     if e.key in (p.SDLK_SPACE, p.SDLK_RETURN):
                         self.screen = 'game'
                         self.inning_banner(now)
                 elif self.screen == 'result':
-                    if e.key == p.SDLK_RETURN: self.start(self.role)
+                    if e.key == p.SDLK_RETURN: self.start(self.mode)
                 elif self.field:
                     if e.key == p.SDLK_r: self.field.advance(now)
                     elif e.key == p.SDLK_f: self.field.retreat(now)
                 elif e.key == p.SDLK_SPACE: self.action(now)
-                elif not self.pitch and self.stage == 'ready':
+                elif self.controls_half() and not self.pitch and self.stage == 'ready':
                     if self.role == 'pitcher' and e.key in (p.SDLK_1,p.SDLK_2,p.SDLK_3):
                         self.kind = e.key-p.SDLK_1
                     elif self.role == 'batter' and e.key in (p.SDLK_q,p.SDLK_w,p.SDLK_e):
