@@ -4,6 +4,52 @@ import pico2d as p
 import pixelart as art
 from player_sprites import (PlayerSprites, frame_at, BATTER_TIMES,
                             PITCHER_TIMES, WINDUP, RELEASE_POINT, SWING_CONTACT)
+from gameplay import DIFFICULTIES
+from menu_layout import (DIFFICULTY_BUTTONS, INNING_BUTTONS, START_BUTTONS,
+                         HELP_BUTTON, SOUND_BUTTON)
+
+
+def menu_button(app,button,title,selected=False,subtitle=None,accent=art.MINT):
+    x,y,w,h=button.rect
+    hovered=button.contains(*app.mouse)
+    primary=button.action=='start'
+    border=accent if selected else (art.GOLD if hovered else (54,76,89))
+    if primary and not hovered:border=(75,125,112) if button.value=='batter' else (71,109,145)
+    art.rect(x+3,y-3,w,h,(6,15,25))
+    art.rect(x,y,w,h,border)
+    fill=(32,65,68) if selected else ((33,53,66) if hovered else (22,39,54))
+    if primary:fill=(35,83,70) if button.value=='batter' else (32,63,91)
+    art.rect(x+2,y+2,w-4,h-4,fill)
+    if selected:art.rect(x+2,y+2,4,h-4,accent)
+    app.center(x+w/2,y+h/2+(12 if subtitle else 0),title,30 if primary else (23 if h>40 else 18),
+               art.CREAM if selected or hovered or primary else (191,209,211))
+    if subtitle:app.center(x+w/2,y+18,subtitle,18,(152,182,188))
+
+
+def menu_screen(app,now):
+    art.pitch_field()
+    art.rect(0,600,1100,160,art.INK)
+    app.center(550,682,'FULL COUNT',52,art.CREAM)
+    app.center(550,629,'PIXEL BASEBALL',18,art.MINT)
+    art.panel(130,144,840,445,(16,33,47))
+    app.txt(174,560,'경기 설정',23,art.CREAM)
+    app.txt(174,510,'난이도',23,(161,189,194))
+    for button in DIFFICULTY_BUTTONS:
+        difficulty=DIFFICULTIES[button.value]
+        menu_button(app,button,difficulty.name,app.difficulty_index==button.value,
+                    '타격 가이드 '+('ON' if difficulty.guide else 'OFF'))
+    app.txt(174,397,'이닝',23,(161,189,194))
+    for button in INNING_BUTTONS:
+        menu_button(app,button,str(button.value)+' 이닝',app.innings==button.value)
+    for button in START_BUTTONS:
+        batting=button.value=='batter'
+        menu_button(app,button,'타자로 시작' if batting else '투수로 시작',
+                    subtitle='B / ENTER' if batting else 'P',accent=art.GOLD)
+    menu_button(app,HELP_BUTTON,'조작법  H')
+    menu_button(app,SOUND_BUTTON,'효과음  '+('OFF' if app.effects.muted else 'ON'))
+    art.rect(0,0,1100,125,art.INK)
+    app.center(550,97,f'{app.difficulty.name}  ·  {app.innings}이닝  ·  HOME',18,art.CREAM)
+    app.center(550,59,'← → 이닝    D 난이도    M 효과음    ESC 종료',18,(145,172,181))
 
 
 def hud(app):
@@ -258,23 +304,7 @@ def draw(app,now):
     p.clear_canvas()
     art.rect(0,0,1100,760,art.INK)
     if app.screen=='menu':
-        art.pitch_field()
-        art.panel(150,118,800,520,(16,33,47))
-        app.center(550,562,'FULL COUNT',52,art.CREAM)
-        app.center(550,509,'픽셀 야구 · 투타와 주루의 승부',23,art.MINT)
-        app.center(550,435,f'◀   {app.innings} 이닝 경기   ▶',30)
-        app.center(550,394,'← → 이닝 선택 / HOME 팀 플레이',18)
-        app.center(550,375,'D 난이도: '+app.difficulty.name+
-                ('  /  도착 지점·타이밍 안내' if app.difficulty.guide else '  /  가이드 없이 직접 승부'),18,art.GOLD)
-        art.panel(182,260,328,92,(37,101,80))
-        art.panel(590,260,328,92,(38,76,107))
-        app.center(346,303,'B  타자 선택',30)
-        app.center(754,303,'P  투수 선택',30)
-        app.center(550,207,'타격 후 구장 화면 / R 추가 진루 / F 귀루',23)
-        app.center(550,159,'B / P 시작   H 조작법   ESC 종료',18)
-        app.center(550,60,'M 효과음: '+('OFF' if app.effects.muted else 'ON'),18)
-        art.player(110,125,5,'home','bat',now)
-        art.player(980,125,5,'away','windup',now)
+        menu_screen(app,now)
     elif app.screen=='intro':intro_screen(app,now)
     elif app.screen in ('pause','help'):overlay_screen(app,now)
     elif app.screen=='result':result_screen(app,now)

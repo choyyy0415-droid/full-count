@@ -5,6 +5,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 import pico2d as p
 from main import App, W, H
+from menu_layout import DIFFICULTY_BUTTONS, INNING_BUTTONS, START_BUTTONS, HELP_BUTTON
 
 
 class PlayTest(unittest.TestCase):
@@ -15,6 +16,29 @@ class PlayTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         p.close_canvas()
+
+    def test_menu_clicks_pass_difficulty_and_innings_to_either_role(self):
+        def click(app,button):
+            x,y,w,h=button.rect
+            event=SimpleNamespace(type=p.SDL_MOUSEBUTTONDOWN,button=p.SDL_BUTTON_LEFT,
+                                  x=x+w//2,y=H-y-h//2)
+            with patch.object(p,'get_events',return_value=[event]):app.events(10)
+        for start in START_BUTTONS:
+            app=App(muted=True)
+            for button in INNING_BUTTONS:
+                click(app,button)
+                self.assertEqual(app.innings,button.value)
+                self.assertEqual(app.screen,'menu')
+            click(app,DIFFICULTY_BUTTONS[1])
+            self.assertEqual(app.difficulty.name,'보통')
+            click(app,HELP_BUTTON)
+            app.close_overlay(11)
+            self.assertEqual((app.innings,app.difficulty_index),(9,1))
+            click(app,start)
+            self.assertEqual(app.screen,'intro')
+            self.assertEqual(app.game.innings,9)
+            self.assertEqual(app.role,start.value)
+            self.assertEqual(app.difficulty_index,1)
 
     def test_batter_perfect_contact(self):
         app=App(muted=True)

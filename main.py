@@ -12,6 +12,7 @@ from fieldplay import FieldPlay
 from audiofx import Effects
 from player_sprites import WINDUP, SWING_CONTACT, BATTER_TIMES
 from gameplay import DIFFICULTIES, swing_quality, shift_match_clock
+from menu_layout import BUTTONS, INNING_CHOICES
 
 W, H = 1100, 760
 ZONE = (455, 235, 645, 445)
@@ -269,13 +270,19 @@ class App:
             if e.type == p.SDL_QUIT:
                 self.running = False
             elif e.type == p.SDL_MOUSEMOTION:
-                if self.screen == 'game' and self.stage != 'gauge':
+                if self.screen=='menu' or (self.screen=='game' and self.stage!='gauge'):
                     self.mouse = (e.x, H-e.y)
             elif e.type == p.SDL_MOUSEBUTTONDOWN and e.button == p.SDL_BUTTON_LEFT:
                 if self.screen == 'menu':
-                    if 260 <= H-e.y <= 360:
-                        if 160 <= e.x <= 510: self.begin('batter', now)
-                        elif 590 <= e.x <= 940: self.begin('pitcher', now)
+                    self.mouse=(e.x,H-e.y)
+                    for button in BUTTONS:
+                        if not button.contains(*self.mouse):continue
+                        if button.action=='difficulty':self.difficulty_index=button.value
+                        elif button.action=='innings':self.innings=button.value
+                        elif button.action=='start':self.begin(button.value,now)
+                        elif button.action=='help':self.open_overlay('help',now)
+                        elif button.action=='sound':self.effects.muted=not self.effects.muted
+                        break
                 elif self.screen == 'game' and self.role == 'batter' and self.pitch:
                     self.swing(now)
             elif e.type == p.SDL_KEYDOWN:
@@ -295,7 +302,7 @@ class App:
                     self.open_overlay('help', now)
                 elif self.screen == 'menu':
                     if e.key == p.SDLK_LEFT or e.key == p.SDLK_RIGHT:
-                        choices = [1, 3, 6, 9]
+                        choices = INNING_CHOICES
                         step = -1 if e.key == p.SDLK_LEFT else 1
                         self.innings = choices[(choices.index(self.innings)+step) % 4]
                     elif e.key == p.SDLK_d: self.difficulty_index = (self.difficulty_index + 1) % len(DIFFICULTIES)
