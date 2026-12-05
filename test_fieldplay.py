@@ -1,10 +1,27 @@
 import unittest
+import math
 from baseball import Game
 from fieldplay import FieldPlay
 from stadium import fence_distance
 
 
 class FieldPlayTest(unittest.TestCase):
+    def test_ball_does_not_jump_when_the_throw_leaves_the_hand(self):
+        for direction in (-1,0,1):
+            f=FieldPlay(Game(),'double',0,direction)
+            f.advance(3)
+            release=f.throw_window()[0]
+            self.assertLess(math.dist(f.ball_position(release-.00001),
+                                      f.ball_position(release+.00001)),3)
+
+    def test_ball_arrives_at_the_receiving_glove(self):
+        for direction in (-1,0,1):
+            f=FieldPlay(Game(),'double',0,direction)
+            f.advance(3)
+            arrival=f.throw_window()[1]
+            self.assertLess(math.dist(f.ball_position(arrival-.00001),
+                                      f.ball_position(arrival+.00001)),1)
+
     def test_animation_keeps_game_unchanged_until_commit(self):
         g=Game(bases=[True,False,False],strikes=2)
         f=FieldPlay(g,'double',10)

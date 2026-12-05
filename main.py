@@ -60,6 +60,7 @@ class App:
         self.result_started = None
         self.contact_result = None
         self.hit_trajectory = None
+        self.contact_point = None
 
     @property
     def difficulty(self):
@@ -90,6 +91,7 @@ class App:
         self.result_started = None
         self.contact_result = None
         self.hit_trajectory = None
+        self.contact_point = None
 
     def begin(self, role, now):
         self.start(role)
@@ -177,6 +179,7 @@ class App:
         self.hit_direction = max(-1, min(1, signed * 7 + (self.mouse[0]-ball['target'][0])/110))
         self.feedback = 'PERFECT' if error < .045 and distance < 25 else ('EARLY' if signed < 0 else 'LATE')
         self.swing_started = now
+        self.contact_point = self.mouse
         self.swing_until = now + sum(BATTER_TIMES)
         result = swing_quality(error, distance, bonus, self.difficulty)
         under_ball = self.mouse[1] < ball['target'][1] - 12

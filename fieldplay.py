@@ -7,6 +7,7 @@ arcade baseball: ordinary hits advance all runners by the awarded base count.
 from copy import deepcopy
 import math
 from dataclasses import dataclass
+from fielder_sprites import glove_offset, throw_hand, facing
 from stadium import (HOME, BASES, MOUND, infield_point, home_run_target,
                      fence_distance, inside_field)
 
@@ -22,6 +23,8 @@ class DefenderView:
     position: tuple
     pose: str
     role: str
+    direction: tuple = (0,-1)
+    action: float = 0
 
 
 def lerp(a, b, t):
@@ -125,13 +128,21 @@ class FieldPlay:
         """Release and arrival times share the same clock as the runner verdict."""
         if self.result == 'homer' or self.catch_at is not None:
             return None
+        # Keep the verdict clock unchanged, but use the visible glove positions
+        # as the flight endpoints so the ball does not jump on release.
+        base=self.cover_base()
+        bx,by=BASES[base]
+        cover=(bx+18,by+8)
+        offset=glove_offset((cover[0]-self.landing[0],cover[1]-self.landing[1]))
+        origin=(self.landing[0]+offset[0],self.landing[1])
+        receive_offset=glove_offset((self.landing[0]-cover[0],self.landing[1]-cover[1]))
+        visible_target=(cover[0]+receive_offset[0],cover[1])
         if self.run_started is not None:
-            return (self.run_started + .4, self.throw_at,
-                    self.landing, self.receiving_point(self.lead + 1))
+            return self.run_started+.4,self.throw_at,origin,visible_target
         release = self.started + (self.DECISION_END if self.manual else self.pickup_at + .25)
         target = self.receiving_point(self.cover_base())
         arrival = release + .35 + math.dist(self.landing, target) / 450
-        return release, arrival, self.landing, target
+        return release, arrival, origin, visible_target
 
     def defenders(self, now):
         """Chase, cover, throw and recover without teleporting fielders to bases."""
@@ -147,32 +158,44 @@ class FieldPlay:
         views = []
         for index, home in enumerate(DEFENDERS):
             pos, pose, role = home, 'idle', ''
+            direction=(HOME[0]-home[0],HOME[1]-home[1])
+            action=0
             if self.result != 'homer':
                 if index == self.fielder_index:
                     t = (elapsed - .18) / max(.01, self.chase_duration)
                     pos = lerp(home, self.catch_point or self.landing, t)
+                    endpoint=self.catch_point or self.landing
+                    direction=(endpoint[0]-home[0],endpoint[1]-home[1]) if 0<t<1 else (target[0]-pos[0],target[1]-pos[1])
                     pose = 'run' if 0 < t < 1 else 'idle'
+                    if elapsed>=self.pickup_at:pose='hold'
+                    if self.catch_at is not None and now>=self.catch_at:direction=(0,-1)
                     role = '타구 추적' if elapsed < self.pickup_at else '포구'
                     if self.pickup_at - .2 <= elapsed <= self.pickup_at + .25:
                         pose = 'catch'
                     if window and window[0] - .18 <= now < window[0] + .25:
                         pose, role = 'throw', '송구'
+                        action=(now-window[0]+.18)/.43
                 elif index == cover and self.catch_at is None:
                     duration = math.dist(home, target) / 200
                     t = (elapsed - .18) / max(.01, duration)
                     pos = lerp(home, target, t)
-                    pose = 'run' if 0 < t < 1 else 'catch'
+                    direction=(target[0]-home[0],target[1]-home[1]) if 0<t<1 else (self.landing[0]-target[0],self.landing[1]-target[1])
+                    pose = 'run' if 0 < t < 1 else 'ready'
+                    if window and window[1]-.16<=now<window[1]+.25:pose='catch'
+                    elif window and now>=window[1]:pose='hold'
                     role = '베이스 커버'
                 elif index == backup and self.catch_at is None:
                     t = (elapsed - .4) / max(.01, math.dist(home, backup_target) / 145)
                     pos = lerp(home, backup_target, t)
+                    direction=(backup_target[0]-home[0],backup_target[1]-home[1])
                     pose = 'run' if 0 < t < 1 else 'idle'
                     role = '백업'
                 if window and now > window[1] + .25:
+                    direction=(home[0]-pos[0],home[1]-pos[1])
                     pos = lerp(pos, home, (now - window[1] - .25) / 1.2)
                     if now < window[1] + 1.45 and pos != home:
                         pose = 'run'
-            views.append(DefenderView(index, pos, pose, role))
+            views.append(DefenderView(index, pos, pose, role,direction,action))
         return views
 
     def ball_position(self, now):
@@ -185,7 +208,7 @@ class FieldPlay:
             height = min(105*math.sin(math.pi*t),max(0,638-y))
             return x,y,height
         if self.catch_at is not None and now >= self.catch_at:
-            return self.catch_point[0] + 11, self.catch_point[1], 22
+            return self.catch_point[0]+10,self.catch_point[1],20
         if elapsed < self.FLIGHT:
             t = elapsed / self.FLIGHT
             x, y = lerp(HOME, self.landing, t)
@@ -194,13 +217,19 @@ class FieldPlay:
             return *self.landing, 4
         release, arrival, origin, target = self.throw_window()
         if now < release:
-            return origin[0] + 11, origin[1], 20
+            if now>=release-.18:
+                view=self.defenders(now)[self.fielder_index]
+                hx,hy=throw_hand((now-release+.18)/.43)
+                if facing(view.direction)=='left':hx=23-hx
+                return view.position[0]+(hx-12)*2,view.position[1],hy*2
+            return origin[0], origin[1], 20
         t = (now - release) / max(.01, arrival - release)
         x, y = lerp(origin, target, t)
         if t < 1:
-            return x, y, 20 + math.sin(max(0, t) * math.pi) * 38
+            return x, y, 32*(1-t)+20*t+math.sin(max(0,t)*math.pi)*38
         receiver = next(view for view in self.defenders(now) if view.role == '베이스 커버')
-        return receiver.position[0] + 10, receiver.position[1], 21
+        dx,height=glove_offset(receiver.direction)
+        return receiver.position[0]+dx,receiver.position[1],height
 
     def over_fence(self, now):
         return (self.result == 'homer' and

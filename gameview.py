@@ -8,15 +8,30 @@ from player_sprites import (PlayerSprites, frame_at, BATTER_TIMES,
 
 def hud(app):
     g=app.game
-    art.panel(18,650,1064,92)
-    app.txt(40,709,f'AWAY  {g.scores[0]}     HOME  {g.scores[1]}',30)
-    app.txt(480,709,f'{g.inning}회 '+('초' if g.half==0 else '말')+f' / {g.innings} 이닝',23)
+    art.rect(0,650,1100,110,art.INK)
+    art.rect(24,664,290,76,(23,42,58))
+    art.rect(24,664,4,76,art.MINT)
+    app.txt(43,718,'AWAY',18,(163,187,198))
+    app.txt(43,683,'HOME',18,art.CREAM)
+    app.center(188,718,str(g.scores[0]),30,art.CREAM)
+    app.center(188,683,str(g.scores[1]),30,art.CREAM)
+    # The small arrow marks the team currently at bat.
+    y=718 if g.half==0 else 683
+    art.polygon([(277,y-5),(285,y),(277,y+5)],art.GOLD,2)
+    app.txt(338,718,f'{g.inning}회 '+('초' if g.half==0 else '말'),23,art.GOLD)
+    app.txt(338,682,f'{g.innings}이닝 경기',18,(163,187,198))
     outs=g.outs+int(app.field is not None and app.field.caught)
-    app.txt(40,672,f'B {g.balls}    S {g.strikes}    OUT {outs}',23)
-    app.txt(815,711,'타자 모드' if app.role=='batter' else '투수 모드',23,art.MINT)
-    app.txt(480,672,app.difficulty.name + (' / 타격 가이드 ON' if app.difficulty.guide else ' / 직접 타격'),18)
-    for i,(x,y) in enumerate([(1005,673),(980,695),(955,673)]):
-        art.polygon([(x,y-7),(x+8,y),(x,y+7),(x-8,y)],art.GOLD if g.bases[i] else (72,91,101))
+    for y,label,count,limit,color in ((727,'B',g.balls,3,art.MINT),
+                                     (702,'S',g.strikes,2,art.GOLD),
+                                     (677,'O',outs,2,(235,115,103))):
+        app.txt(508,y,label,18,(163,187,198))
+        for i in range(limit):
+            p.draw_circle(548+i*22,y,6,*(color if i<count else (48,68,80)),filled=True)
+    app.txt(674,718,'HOME / '+('타자' if app.role=='batter' else '투수'),23,art.MINT)
+    app.txt(674,682,app.difficulty.name+(' · 타격 가이드' if app.difficulty.guide else ' · 직접 승부'),18,(163,187,198))
+    for i,(x,y) in enumerate([(1037,692),(1011,718),(985,692)]):
+        art.polygon([(x,y-9),(x+10,y),(x,y+9),(x-10,y)],art.GOLD if g.bases[i] else (48,68,80),2)
+    art.rect(24,650,1052,2,(51,81,89))
 
 
 def footer(app,message,help_text):
@@ -33,13 +48,18 @@ def field_screen(app,now):
     if f.result!='homer':app.center(550,627,'FULL COUNT PARK',18,(177,206,186))
     actors=[]
     for view in f.defenders(now):
-        actors.append((view.position[1], 'away', view.position, view.pose, False))
-    for pos,selected in f.runners(now):
-        running=elapsed<f.SETTLE or f.race in ('running','returning')
-        actors.append((pos[1], 'home', pos, 'run' if running else 'idle', selected))
+        actors.append((view.position[1], 'away', view.position, view.pose, False,
+                       view.direction,now+view.index*.071,view.action))
+    previous=f.runners(max(f.started,now-.04))
+    for index,(pos,selected) in enumerate(f.runners(now)):
+        old=previous[index][0] if index<len(previous) else pos
+        direction=(pos[0]-old[0],pos[1]-old[1])
+        running=math.hypot(*direction)>.05
+        actors.append((pos[1], 'home', pos, 'run' if running else 'idle', selected,
+                       direction if running else (0,-1),now+index*.11,0))
     # Back-to-front drawing keeps the near player visible at a receiving base.
-    for _,team,pos,pose,selected in sorted(actors,key=lambda item:item[0],reverse=True):
-        art.player(*pos,2,team,pose,now,selected)
+    for _,team,pos,pose,selected,direction,clock,action in sorted(actors,key=lambda item:item[0],reverse=True):
+        art.field_player(*pos,team,pose,clock,direction,selected,action)
     ball=f.ball_position(now)
     if ball:
         x,y,height=ball
@@ -66,10 +86,10 @@ def field_screen(app,now):
             app.center(940,359,'담장을 넘겼습니다!',23,art.GOLD)
             app.center(940,330,'관중석 착지' if elapsed>=f.HOMER_FLIGHT else '담장 밖으로!',18)
     else:
-        art.panel(28,340,260,64)
-        app.txt(47,365,title,30,art.GOLD)
-        art.panel(28,220,260,95)
-        app.txt(45,286,app.feedback if app.role=='batter' else 'BALL IN PLAY',18)
+        art.rect(25,352,220,69,art.INK)
+        art.rect(25,352,3,69,art.GOLD)
+        app.txt(42,395,title,23,art.GOLD)
+        app.txt(42,368,app.feedback if app.role=='batter' else 'BALL IN PLAY',18,(163,187,198))
     msg='공과 수비수의 움직임을 확인하세요'
     help_text='자동 주루 진행 중 / ESC 일시정지 / H 조작법'
     if f.can_advance(now):
@@ -78,7 +98,7 @@ def field_screen(app,now):
         help_text='R 추가 진루   /   기다리면 베이스 유지   /   F 귀루   /   ESC 일시정지'
         art.rect(340,116,420*remain/(f.DECISION_END-f.SETTLE),6,art.GOLD)
         margin=f.extra_base_margin()
-        app.txt(45,243,'진루 여유 있음' if margin>.1 else '송구 주의! 귀루 준비',18,
+        app.txt(30,330,'진루 여유 있음' if margin>.1 else '송구 주의! 귀루 준비',18,
                 art.MINT if margin>.1 else art.GOLD)
     elif f.race=='running':
         msg='송구와 승부! R 진루 중 / F 귀루'
@@ -148,8 +168,20 @@ def pitch_screen(app,now):
             if b['kind']==1:x+=65*math.sin(math.pi*min(1,t))
             y=RELEASE_POINT[1]+(b['target'][1]-RELEASE_POINT[1])*t
             art.ball(x,y,4+9*t)
-    if app.contact_result not in (None,'strike') and app.swing_started is not None and SWING_CONTACT<=now-app.swing_started<SWING_CONTACT+.13:
-        art.spark(mx,my,(now-app.swing_started-SWING_CONTACT)/.13)
+    # Show the ball leaving the bat during the follow-through before cutting
+    # to the overhead view. The animation uses the existing field clock.
+    if app.field is not None and now<app.field.started:
+        contact_at=app.field.started-.55
+        t=max(0,min(1,(now-contact_at)/.55))
+        origin=getattr(app,'contact_point',None) or app.mouse
+        target=(550+app.hit_direction*310,610)
+        for age,size in ((.10,2),(.05,3),(0,6)):
+            u=max(0,t-age)
+            x=origin[0]+(target[0]-origin[0])*u
+            y=origin[1]+(target[1]-origin[1])*u
+            if age:art.rect(x-size,y-size,2*size,2*size,(164,171,129))
+            else:art.ball(x,y,size)
+        if t<.24:art.spark(*origin,t/.24)
     if app.stage=='gauge':
         art.panel(400,125,300,32)
         art.rect(537,129,26,24,art.MINT)
@@ -161,8 +193,9 @@ def pitch_screen(app,now):
     else:
         text='선택: '+['직구','슬라이더','체인지업'][app.kind]
         help_text='1 직구  2 슬라이더  3 체인지업   마우스 코스   Space 게이지 시작 / 정지'
-    art.panel(805,551,260,62)
-    app.txt(822,578,text,23,art.GOLD)
+    art.rect(820,565,250,48,art.INK)
+    art.rect(820,565,3,48,art.GOLD)
+    app.txt(838,589,text,18,art.GOLD)
     app.txt(820,115,'ESC 일시정지 / H 도움말',18)
     footer(app,app.message,help_text)
 

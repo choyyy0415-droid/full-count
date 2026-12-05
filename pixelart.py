@@ -48,9 +48,9 @@ def stands():
 def pitch_field():
     stands()
     rect(0,100,1100,420,(47,119,84))
-    for row,y in enumerate(range(100,520,28)):
-        for x in range(0,1100,56):
-            rect(x,y,55,27,(49,125,88) if (x//56+row)%2 else (44,113,79))
+    # Broad mowing bands read as a stadium lawn rather than a tiled floor.
+    for row,y in enumerate(range(100,520,42)):
+        rect(0,y,1100,42,(47,119,84) if row%2 else (44,113,79))
     polygon([(170,100),(930,100),(630,495),(470,495)],(180,133,83))
     polygon([(208,100),(892,100),(613,495),(487,495)],(193,148,94))
     polygon([(505,478),(595,478),(580,510),(520,510)],(211,172,112))
@@ -142,7 +142,13 @@ def player(x,y,scale=3,team='home',pose='idle',clock=0,selected=False):
     y=int(y//scale)*scale
     rect(x+2*scale,y-2*scale,9*scale,2*scale,(28,68,54))
     if selected:
-        p.draw_rectangle(x-scale,y-3*scale,x+14*scale,y+18*scale,*GOLD)
+        # A marker at the feet keeps the runner visible without a debug box.
+        ring=[(x+6*scale+7*scale*math.cos(a*math.pi/6),
+               y-scale+2.5*scale*math.sin(a*math.pi/6)) for a in range(12)]
+        for a,b in zip(ring,ring[1:]+ring[:1]):
+            p.draw_line(int(a[0]),int(a[1]),int(b[0]),int(b[1]),*GOLD)
+        polygon([(x+3*scale,y+21*scale),(x+9*scale,y+21*scale),
+                 (x+6*scale,y+18*scale)],GOLD,scale)
     for row,line in enumerate(cells):
         for col,char in enumerate(line):
             if char in colors:rect(x+col*scale,y+(15-row)*scale,scale,scale,colors[char])
@@ -158,6 +164,25 @@ def ball(x,y,size=5):
     size=max(3,int(size))
     rect(x-size,y-size,2*size,2*size,CREAM)
     rect(x-size+2,y+size-3,max(2,size//2),2,(204,86,69))
+
+
+def field_player(x,y,team,pose,clock,direction=(0,-1),selected=False,action=0):
+    from fielder_sprites import sprite, ANCHOR
+    scale=2
+    jersey=(239,224,190) if team=='home' else (79,148,177)
+    colors={'J':jersey,'D':(196,177,145) if team=='home' else (47,104,133),
+            'H':(166,56,51) if team=='home' else (29,53,77),
+            'S':(225,172,122),'A':(184,127,88),'K':INK,
+            'W':(224,226,210),'T':(245,211,158),'G':(151,91,46),'L':(215,161,84)}
+    x=round(x/scale)*scale;y=round(y/scale)*scale
+    rect(x-12,y-3,26,4,(25,67,49))
+    if selected:
+        for offset in (-1,0,1):
+            rect(x-15+abs(offset)*3,y-4+offset*3,30-abs(offset)*6,1,GOLD)
+        polygon([(x-5,y+49),(x+5,y+49),(x,y+44)],GOLD,2)
+    for row,line in enumerate(sprite(pose,clock,direction,action)):
+        for col,char in enumerate(line):
+            if char in colors:rect(x+(col-ANCHOR)*scale,y+row*scale,scale,scale,colors[char])
 
 
 def spark(x,y,t):
