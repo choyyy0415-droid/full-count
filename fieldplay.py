@@ -15,6 +15,20 @@ FIELDERS = ([(330, 515), (550, 550), (770, 515)] +
             [infield_point(pos) for pos in ((395,380),(705,380),(480,460),(620,460))] +
             [MOUND])
 DEFENDERS = FIELDERS + [(550, 151)]
+OUTFIELDERS = (0,1,2)
+INFIELDERS = (3,4,5,6,7)
+
+
+def fielding_candidates(point):
+    """Deep balls belong to the outfield; infielders only chase nearby balls."""
+    nearest=min(math.dist(FIELDERS[i],point) for i in INFIELDERS)
+    if point[1]>BASES[2][1]+35 or nearest>110:
+        return OUTFIELDERS
+    return INFIELDERS
+
+
+def limited_move(home,target,distance):
+    return lerp(home,target,min(1,distance/max(.001,math.dist(home,target))))
 
 
 @dataclass(frozen=True)
@@ -73,8 +87,9 @@ class FieldPlay:
             self.landing = home_run_target(direction)
         else:
             self.landing = inside_field(self.landing)
-        self.fielder = min(FIELDERS, key=lambda pos: math.dist(pos, self.landing))
-        self.fielder_index = FIELDERS.index(self.fielder)
+        self.fielder_index=min(fielding_candidates(self.landing),
+                               key=lambda i:math.dist(FIELDERS[i],self.landing))
+        self.fielder = FIELDERS[self.fielder_index]
         self.chase_duration = math.dist(self.fielder, self.landing) / self.FIELDER_SPEED
         self.pickup_at = max(self.FLIGHT, self.REACTION + self.chase_duration) + .25
         self._plan_air_catch()
@@ -105,7 +120,7 @@ class FieldPlay:
             if not 14 <= self.flight_height(elapsed) <= 32:
                 continue
             point = lerp(HOME, self.landing, elapsed / self.FLIGHT)
-            index = min(range(len(FIELDERS)), key=lambda i: math.dist(FIELDERS[i], point))
+            index = min(fielding_candidates(point), key=lambda i: math.dist(FIELDERS[i], point))
             distance = math.dist(FIELDERS[index], point)
             if distance <= self.FIELDER_SPEED * (elapsed - self.REACTION):
                 self.fielder_index = index
@@ -149,11 +164,19 @@ class FieldPlay:
         elapsed = self.elapsed(now)
         bx, by = BASES[self.cover_base()]
         target = (bx + 18, by + 8)
-        candidates = [i for i in range(len(DEFENDERS)) if i != self.fielder_index]
+        candidates = [i for i in (*INFIELDERS,8) if i != self.fielder_index]
         cover = min(candidates, key=lambda i: math.dist(DEFENDERS[i], target))
         backup_target = inside_field((self.landing[0],self.landing[1]+60),.87)
-        backup = min((i for i in candidates if i != cover),
+        backup = min((i for i in OUTFIELDERS if i != self.fielder_index),
                      key=lambda i: math.dist(DEFENDERS[i], backup_target))
+        backup_target=limited_move(DEFENDERS[backup],backup_target,140)
+        # One infielder supports the relay near the diamond; he never runs
+        # all the way to the outfielder's pickup/backup location.
+        relay_target=lerp(target,self.landing,.45)
+        relay_target=(relay_target[0],min(relay_target[1],BASES[2][1]+25))
+        relay=min((i for i in INFIELDERS if i not in (cover,self.fielder_index)),
+                  key=lambda i:math.dist(DEFENDERS[i],relay_target))
+        relay_target=limited_move(DEFENDERS[relay],relay_target,80)
         window = self.throw_window()
         views = []
         for index, home in enumerate(DEFENDERS):
@@ -190,6 +213,12 @@ class FieldPlay:
                     direction=(backup_target[0]-home[0],backup_target[1]-home[1])
                     pose = 'run' if 0 < t < 1 else 'idle'
                     role = '백업'
+                elif index == relay and self.catch_at is None and self.fielder_index in OUTFIELDERS:
+                    t=(elapsed-.3)/max(.01,math.dist(home,relay_target)/170)
+                    pos=lerp(home,relay_target,t)
+                    direction=(relay_target[0]-home[0],relay_target[1]-home[1])
+                    pose='run' if 0<t<1 else 'ready'
+                    role='중계 대기'
                 if window and now > window[1] + .25:
                     direction=(home[0]-pos[0],home[1]-pos[1])
                     pos = lerp(pos, home, (now - window[1] - .25) / 1.2)

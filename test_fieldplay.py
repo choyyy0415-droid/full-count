@@ -1,11 +1,25 @@
 import unittest
 import math
 from baseball import Game
-from fieldplay import FieldPlay
+from fieldplay import FieldPlay, INFIELDERS, OUTFIELDERS, DEFENDERS
+from stadium import BASES
 from stadium import fence_distance
 
 
 class FieldPlayTest(unittest.TestCase):
+    def test_deep_hits_keep_infielders_near_the_diamond(self):
+        for direction in (-1,-.5,0,.5,1):
+            f=FieldPlay(Game(),'double',0,direction)
+            self.assertIn(f.fielder_index,OUTFIELDERS)
+            f.advance(3)
+            for now in (.5,1.5,3,3.5,5,7):
+                for view in f.defenders(now):
+                    if view.index in INFIELDERS:
+                        self.assertNotIn(view.role,('백업','타구 추적','포구','송구'))
+                        self.assertLessEqual(view.position[1],BASES[2][1]+35)
+                        self.assertLessEqual(math.dist(DEFENDERS[view.index],view.position),110)
+                    if view.role=='백업':self.assertIn(view.index,OUTFIELDERS)
+
     def test_ball_does_not_jump_when_the_throw_leaves_the_hand(self):
         for direction in (-1,0,1):
             f=FieldPlay(Game(),'double',0,direction)
