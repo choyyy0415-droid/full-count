@@ -2,6 +2,14 @@
 
 Python과 pico2d로 만드는 2D 야구 게임. 전체 경기에서는 매 이닝 초에 투구, 말에 타격과 주루를 직접 조작합니다. 타격 전용·투구 전용도 지원하며 1·3·6·9이닝을 선택할 수 있습니다.
 
+## 최종 제출 자료
+
+- [최종 보고서](docs/final/FullCount_Final_Report.pdf): 경기 구성, AI와 수비, 코드 구조, 검증, 리소스와 실행 방법
+- [최종 발표자료](docs/final/FullCount_Final_Presentation.pptx): 전체 경기 모드와 현재 게임 화면을 반영한 9장
+- [제출 및 실행 안내](docs/final/제출안내.txt)
+
+2026년 12월 6일 기준 게임 소스는 `0d103ad`이며 테스트 54개를 통과했습니다. 프로젝트는 Python/pico2d를 사용하며 별도 Visual Studio 솔루션과 사용자 작성 셰이더는 없습니다. 아래 1~3차 자료는 이전 발표 기록입니다.
+
 ## 1차 발표 영상
 
 https://youtu.be/zJ5bQmK450Y
